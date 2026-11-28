@@ -5,6 +5,7 @@ from app.schemas.auth import (
     UserLoginRequest,
     RefreshTokenRequest,
     TokenResponse,
+    RegistrationResponse,
     ForgotPasswordRequest,
     ResetPasswordRequest,
     MessageResponse,
@@ -13,7 +14,7 @@ from app.schemas.auth import (
 router = APIRouter()
 
 
-@router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/register", response_model=RegistrationResponse, status_code=status.HTTP_201_CREATED)
 async def register_user(
     payload: UserRegisterRequest,
     service: AuthService = Depends(get_auth_service),

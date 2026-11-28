@@ -11,10 +11,12 @@
 ## 2. Objetivo y Contexto de Negocio
 Actualmente, la pantalla de Personal Records en Flutter muestra 4 registros mock hardcodeados en memoria y el formulario modal únicamente añade registros a una lista local volátil.
 El objetivo es:
-1. Crear la tabla `public.personal_records` en Supabase con clave foránea hacia el usuario autenticado (`profiles.id`) y políticas RLS estrictas (cada usuario solo puede consultar y registrar sus propios récords).
+1. Crear la tabla `public.personal_records` en Supabase con clave foránea hacia el usuario autenticado (`profiles.id`) y políticas RLS estrictas (cada atleta solo puede consultar y registrar sus propios récords; su entrenador relacionado solo puede leerlos).
 2. Implementar en el backend la arquitectura en 4 capas (`Router -> Service -> Repository -> Models/Schemas`) para exponer:
    - `GET /api/v1/records`: Lista de récords del usuario logueado.
+   - `GET /api/v1/trainers/athletes/{athlete_id}`: Lectura de PRs para el entrenador que mantiene una relación activa con ese atleta.
    - `POST /api/v1/records`: Creación y persistencia de un nuevo récord.
+     Los endpoints de escritura siguen limitados al propietario; el entrenador no puede crear, editar ni borrar PRs ajenos.
 3. Actualizar la aplicación Flutter para:
    - Eliminar los datos mock fijos.
    - Consultar la API al ingresar a `RecordsScreen`.
@@ -45,7 +47,7 @@ ALTER TABLE public.personal_records ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "Usuarios leen sus propios records" ON public.personal_records;
 CREATE POLICY "Usuarios leen sus propios records" 
     ON public.personal_records FOR SELECT 
-    USING (auth.uid() = user_id);
+    USING (auth.uid() = user_id OR public.is_related_athlete(user_id));
 
 -- 2. Política de Inserción (INSERT): Solo registrar bajo el propio user_id
 DROP POLICY IF EXISTS "Usuarios insertan sus propios records" ON public.personal_records;
@@ -125,6 +127,7 @@ CREATE INDEX IF NOT EXISTS idx_personal_records_user_date ON public.personal_rec
 
 ## 6. Criterios de Aceptación (Definición de Terminado)
 - [x] Endpoints `/api/v1/records` (GET y POST) exigen autenticación obligatoria y aíslan datos por `user_id`.
+- [x] El entrenador relacionado consulta PRs solo desde la API tras comprobar explícitamente la relación en el servicio; no obtiene permisos de escritura.
 - [x] Script SQL DDL provisto con RLS (`auth.uid() = user_id`) e índices.
 - [x] La pantalla `RecordsScreen` no muestra datos fijos al arrancar; realiza fetch a la API mostrando spinner y luego la lista o el estado vacío.
 - [x] El modal `AddRecordModal` persiste el nuevo PR en la base de datos y lo refleja inmediatamente en la UI.

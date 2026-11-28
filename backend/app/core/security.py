@@ -1,4 +1,5 @@
 from typing import Dict, Any
+import logging
 import jwt
 from jwt.exceptions import PyJWTError, ExpiredSignatureError
 from fastapi import Depends, HTTPException, status
@@ -8,6 +9,7 @@ from app.core.supabase import supabase_admin_client, get_supabase_admin_client
 from app.schemas.user import UserProfileResponse
 
 security = HTTPBearer()
+logger = logging.getLogger(__name__)
 
 
 def verify_supabase_jwt(token: str) -> Dict[str, Any]:
@@ -76,7 +78,7 @@ async def get_current_user(
                 "email": getattr(user_obj, "email", payload.get("email", "")),
                 "first_name": meta.get("first_name") or "Usuario",
                 "last_name": meta.get("last_name") or "",
-                "role": meta.get("role") or "trainer",
+                "role": "athlete",
                 "profile_image_url": meta.get("profile_image_url"),
             }
             profile = user_repo.upsert_profile(fallback_profile)
@@ -86,7 +88,25 @@ async def get_current_user(
                 detail="Perfil de usuario no encontrado en la base de datos",
             )
 
-    return UserProfileResponse(**profile.model_dump())
+    verified = False
+    try:
+        from app.repositories.auth_repository import get_auth_repository
+
+        auth_result = get_auth_repository().get_user_by_id(user_id)
+        auth_user = auth_result.user if hasattr(auth_result, "user") else auth_result
+        verified_email = getattr(auth_user, "email", None)
+        verified = bool(
+            verified_email
+            and verified_email.lower() == profile.email.lower()
+            and (
+                getattr(auth_user, "email_confirmed_at", None)
+                or getattr(auth_user, "confirmed_at", None)
+            )
+        )
+    except Exception:
+        logger.exception("No se pudo comprobar el estado de verificación del email")
+        verified = False
+    return UserProfileResponse(**profile.model_dump(), email_verified=verified)
 
 
 def require_admin_user(

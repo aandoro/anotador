@@ -1,9 +1,33 @@
-from fastapi import APIRouter, Depends, UploadFile, File
-from app.core.security import get_current_user
+from fastapi import APIRouter, Depends, File, Query, UploadFile
+from app.core.security import get_current_user, require_admin_user
 from app.services.user_service import UserService, get_user_service
-from app.schemas.user import UserProfileResponse, UserProfileUpdateRequest
+from app.schemas.user import (
+    UserProfileResponse,
+    UserProfileUpdateRequest,
+    UserRoleUpdateRequest,
+)
 
 router = APIRouter()
+
+
+@router.get("/admin", response_model=list[UserProfileResponse])
+async def list_users(
+    limit: int = Query(50, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    current_admin: UserProfileResponse = Depends(require_admin_user),
+    service: UserService = Depends(get_user_service),
+):
+    return await service.list_users(limit=limit, offset=offset)
+
+
+@router.patch("/admin/{user_id}/role", response_model=UserProfileResponse)
+async def update_user_role(
+    user_id: str,
+    payload: UserRoleUpdateRequest,
+    current_admin: UserProfileResponse = Depends(require_admin_user),
+    service: UserService = Depends(get_user_service),
+):
+    return await service.update_user_role(current_admin, user_id, payload.role)
 
 
 @router.get("/me", response_model=UserProfileResponse)

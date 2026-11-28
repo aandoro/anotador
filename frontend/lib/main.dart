@@ -27,6 +27,7 @@ void main() {
   runApp(
     MultiProvider(
       providers: [
+        Provider<ApiClient>.value(value: apiClient),
         ChangeNotifierProvider(
           create: (_) => AuthProvider(repository: authRepository),
         ),
@@ -79,7 +80,7 @@ class _AuthWrapperState extends State<AuthWrapper> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final auth = context.read<AuthProvider>();
       if (auth.status == AuthStatus.initial) {
-        auth.checkAuthStatus();
+        auth.checkAuthStatus(authCallbackUri: Uri.base);
       }
     });
   }

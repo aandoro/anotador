@@ -17,10 +17,19 @@ class AuthRepository:
 
     def sign_up(self, email: str, password: str, data: Dict[str, Any]):
         """Registra un nuevo usuario en Supabase Auth."""
+        from app.core.config import settings
+
         return self.client.auth.sign_up({
             "email": email,
             "password": password,
-            "options": {"data": data},
+            "options": {
+                "data": data,
+                **(
+                    {"email_redirect_to": settings.FRONTEND_AUTH_CALLBACK_URL}
+                    if settings.FRONTEND_AUTH_CALLBACK_URL
+                    else {}
+                ),
+            },
         })
 
     def sign_in_with_password(self, email: str, password: str):
@@ -46,6 +55,35 @@ class AuthRepository:
         """Actualiza atributos del usuario actualmente autenticado (ej. password)."""
         return self.client.auth.update_user(attributes)
 
+    def generate_email_action_link(
+        self,
+        email: str,
+        link_type: str,
+        redirect_to: str,
+        user_data: Optional[Dict[str, Any]] = None,
+    ) -> str:
+        """Genera un enlace Auth de Supabase para enviarlo mediante el SMTP configurado."""
+        from app.core.supabase import get_supabase_admin_client, supabase_admin_client
+
+        admin_client = supabase_admin_client or get_supabase_admin_client()
+        response = admin_client.auth.admin.generate_link(
+            {
+                "type": link_type,
+                "email": email,
+                "options": {
+                    "redirect_to": redirect_to,
+                    "data": user_data or {},
+                },
+            }
+        )
+        return response.properties.action_link
+
+    def get_user_by_id(self, user_id: str):
+        """Obtiene el usuario Auth para validar su estado de verificación."""
+        from app.core.supabase import get_supabase_admin_client, supabase_admin_client
+
+        admin_client = supabase_admin_client or get_supabase_admin_client()
+        return admin_client.auth.admin.get_user_by_id(user_id)
 
 # Instancia por defecto / singleton para inyección de dependencias
 auth_repository = AuthRepository()

@@ -3,7 +3,7 @@ from pydantic import BaseModel, EmailStr
 from datetime import datetime
 
 
-UserRole = Literal["admin", "trainer"]
+UserRole = Literal["admin", "trainer", "athlete"]
 
 
 class ProfileModel(BaseModel):
@@ -11,7 +11,7 @@ class ProfileModel(BaseModel):
     email: EmailStr
     first_name: str
     last_name: str
-    role: UserRole = "trainer"
+    role: UserRole = "athlete"
     profile_image_url: Optional[str] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None

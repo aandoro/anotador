@@ -8,6 +8,7 @@ from app.schemas.auth import (
     UserLoginRequest,
     RefreshTokenRequest,
     TokenResponse,
+    RegistrationResponse,
     MessageResponse,
 )
 from app.schemas.user import UserProfileResponse
@@ -29,7 +30,22 @@ class AuthService:
         self.auth_repo = auth_repo or get_auth_repository()
         self.user_repo = user_repo or get_user_repository()
 
-    async def register(self, payload: UserRegisterRequest) -> TokenResponse:
+    @staticmethod
+    def _mock_role(email: str) -> str:
+        normalized = email.strip().lower()
+        if normalized.startswith("admin"):
+            return "admin"
+        if normalized.startswith("trainer") or normalized == "kbeandoro@gmail.com":
+            return "trainer"
+        return "athlete"
+
+    @staticmethod
+    def _mock_refresh_role(refresh_token: str) -> str:
+        parts = refresh_token.removeprefix("mock_refresh_token_").split("_")
+        role = parts[0] if parts else ""
+        return role if role in {"admin", "trainer"} else "athlete"
+
+    async def register(self, payload: UserRegisterRequest) -> RegistrationResponse:
         """Registra un nuevo usuario en Auth y sincroniza su perfil en la base de datos."""
         try:
             auth_response = self.auth_repo.sign_up(
@@ -38,7 +54,7 @@ class AuthService:
                 data={
                     "first_name": payload.first_name,
                     "last_name": payload.last_name,
-                    "role": payload.role,
+                    "role": "athlete",
                 },
             )
         except Exception as e:
@@ -55,16 +71,8 @@ class AuthService:
             )
 
         session = getattr(auth_response, "session", None)
-        if not session:
-            try:
-                login_res = self.auth_repo.sign_in_with_password(
-                    email=payload.email, password=payload.password
-                )
-                session = getattr(login_res, "session", None)
-            except Exception:
-                pass
 
-        access_token = session.access_token if session else ""
+        access_token = session.access_token if session else None
         refresh_token = getattr(session, "refresh_token", None) if session else None
         expires_in = getattr(session, "expires_in", None) if session else None
 
@@ -76,17 +84,21 @@ class AuthService:
                 "email": payload.email,
                 "first_name": payload.first_name,
                 "last_name": payload.last_name,
-                "role": payload.role,
+                "role": "athlete",
                 "profile_image_url": None,
             }
             profile = self.user_repo.upsert_profile(fallback_data)
-
-        return TokenResponse(
+        return RegistrationResponse(
             access_token=access_token,
             token_type="bearer",
             expires_in=expires_in,
             refresh_token=refresh_token,
             user=UserProfileResponse(**profile.model_dump()),
+            message=(
+                None
+                if access_token
+                else "Cuenta creada. Verifica tu correo y luego inicia sesión."
+            ),
         )
 
     async def login(self, payload: UserLoginRequest) -> TokenResponse:
@@ -100,14 +112,14 @@ class AuthService:
                 email=payload.email,
                 first_name="Dev",
                 last_name="Trainer",
-                role="trainer",
+                role=self._mock_role(payload.email),
                 profile_image_url=None,
             )
             return TokenResponse(
                 access_token="mock_access_token_dev_environment",
                 token_type="bearer",
                 expires_in=86400,
-                refresh_token="mock_refresh_token_dev",
+                refresh_token=f"mock_refresh_token_{mock_profile.role}",
                 user=mock_profile,
             )
 
@@ -139,11 +151,10 @@ class AuthService:
                 "email": getattr(user, "email", payload.email),
                 "first_name": meta.get("first_name") or "Usuario",
                 "last_name": meta.get("last_name") or "",
-                "role": meta.get("role") or "trainer",
+                "role": "athlete",
                 "profile_image_url": meta.get("profile_image_url"),
             }
             profile = self.user_repo.upsert_profile(fallback_profile)
-
         return TokenResponse(
             access_token=session.access_token,
             token_type="bearer",
@@ -168,14 +179,14 @@ class AuthService:
                 email="dev.trainer@mio.app",
                 first_name="Dev",
                 last_name="Trainer",
-                role="trainer",
+                role=self._mock_refresh_role(payload.refresh_token),
                 profile_image_url=None,
             )
             return TokenResponse(
                 access_token="mock_access_token_dev_environment_refreshed",
                 token_type="bearer",
                 expires_in=86400,
-                refresh_token="mock_refresh_token_dev_refreshed",
+                refresh_token=f"mock_refresh_token_{mock_profile.role}_refreshed",
                 user=mock_profile,
             )
 
@@ -205,11 +216,10 @@ class AuthService:
                 "email": getattr(user, "email", ""),
                 "first_name": meta.get("first_name") or "Usuario",
                 "last_name": meta.get("last_name") or "",
-                "role": meta.get("role") or "trainer",
+                "role": "athlete",
                 "profile_image_url": meta.get("profile_image_url"),
             }
             profile = self.user_repo.upsert_profile(fallback_profile)
-
         return TokenResponse(
             access_token=session.access_token,
             token_type="bearer",

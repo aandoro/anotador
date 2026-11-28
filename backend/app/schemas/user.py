@@ -1,4 +1,4 @@
-from typing import Optional
+from typing import Literal, Optional
 from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -9,6 +9,7 @@ class UserProfileResponse(BaseModel):
     first_name: str
     last_name: str
     role: str
+    email_verified: bool = False
     profile_image_url: Optional[str] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
@@ -24,5 +25,11 @@ class UserProfileUpdateRequest(BaseModel):
     """
     first_name: Optional[str] = Field(None, min_length=1, max_length=100)
     last_name: Optional[str] = Field(None, min_length=1, max_length=100)
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class UserRoleUpdateRequest(BaseModel):
+    role: Literal["admin", "trainer", "athlete"]
 
     model_config = ConfigDict(extra="forbid")

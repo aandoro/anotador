@@ -17,10 +17,10 @@ El objetivo es proveer una estructura de navegación principal (Shell / Layout) 
 
 ## 3. Requerimientos Funcionales
 1. **Navegación Centralizada**: Al autenticarse el usuario, se debe cargar una estructura contenedora (`AppShell` o `MainNavigationScaffold`) en lugar de ir directo a una sola pantalla.
-2. **Separación de Páginas**:
-   - **Página 1 - Inicio / Dashboard**: Pantalla de bienvenida o resumen inicial (placeholder preparado para nuevas funcionalidades).
-   - **Página 2 - Personal Records**: Pantalla donde el trainer va a poder ver sus PR y capaz tambien cargarlos (placeholder preparado para nuevas funcionalidades).
-   - **Página 3 - Perfil**: Integrar la pantalla existente `ProfileScreen`.
+2. **Separación de Páginas por rol**:
+   - **Atleta**: Inicio, sus propios Personal Records y Perfil; dispone además de la sección para consultar su entrenador y solicitar una desvinculación.
+   - **Entrenador**: Inicio, lista/búsqueda de atletas e Perfil. Puede consultar (no modificar) los PRs del atleta relacionado.
+   - **Admin**: Inicio, Records y Perfil; no se incluye UI administrativa en esta entrega.
 3. **Persistencia de Estado entre Pestañas**: Cambiar entre pestañas no debe reiniciar el estado de la pantalla anterior (usar `IndexedStack` o patrón equivalente).
 4. **Cierre de Sesión Accesible**: Mantener solo visible y accesible la opción para cerrar sesión en la pantalla de profile.
 
@@ -35,6 +35,8 @@ El objetivo es proveer una estructura de navegación principal (Shell / Layout) 
   - Menú lateral (`NavigationRail` o Sidebar expansible).
   - Acceso directo a las secciones con etiquetas e iconos en el lateral izquierdo.
   - El contenido principal se muestra en el área restante a la derecha con márgenes cómodos.
+  - Los destinos de navegación se determinan por el rol persistido de la sesión; no se muestran controles de entrenador a atletas.
+  - La pantalla de atletas muestra únicamente datos básicos, sin emails. El botón de rutinas permanece deshabilitado y dice “Próximamente”.
 - **Header / AppBar**:
   - AppBar consistente que muestre el título de la sección activa o el logo de la aplicación.
 
@@ -51,6 +53,7 @@ El objetivo es proveer una estructura de navegación principal (Shell / Layout) 
 - [x] En pantallas anchas (Web / Desktop), la barra de navegación se transforma en un riel/menú lateral izquierdo.
 - [x] Al cambiar de pestaña (ej. de Perfil a Records o Inicio), el estado de la pestaña anterior no se destruye ni se reinicia.
 - [x] La acción de logout sigue funcionando correctamente y sólo desde la pantalla de Perfil.
+- [x] Atletas y entrenadores reciben destinos distintos; el atleta mantiene sus Records y el entrenador dispone de la sección de atletas.
 - [x] El código pasa `flutter analyze` sin errores de linter.
 
 ---

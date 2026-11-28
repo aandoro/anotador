@@ -16,7 +16,7 @@ class UserModel extends User {
       email: json['email'] as String? ?? '',
       firstName: json['first_name'] as String? ?? '',
       lastName: json['last_name'] as String? ?? '',
-      role: json['role'] as String? ?? 'trainer',
+      role: json['role'] as String? ?? 'athlete',
       profileImageUrl: json['profile_image_url'] as String?,
     );
   }

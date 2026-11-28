@@ -9,7 +9,6 @@ abstract class AuthRemoteDataSource {
     required String password,
     required String firstName,
     required String lastName,
-    required String role,
   });
   Future<Map<String, dynamic>> refreshToken(String refreshToken);
   Future<UserModel> getProfile();
@@ -48,7 +47,6 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
     required String password,
     required String firstName,
     required String lastName,
-    required String role,
   }) async {
     final response = await apiClient.post(
       ApiEndpoints.register,
@@ -57,7 +55,6 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
         'password': password,
         'first_name': firstName,
         'last_name': lastName,
-        'role': role,
       },
     );
     return response as Map<String, dynamic>;

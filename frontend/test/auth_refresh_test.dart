@@ -45,6 +45,7 @@ class FakeRemoteDataSource implements AuthRemoteDataSource {
   bool failProfile = false;
   bool failRefresh = false;
   String? passedRefreshToken;
+  Map<String, dynamic> registerResponse = {};
 
   @override
   Future<UserModel> getProfile() async {
@@ -88,8 +89,8 @@ class FakeRemoteDataSource implements AuthRemoteDataSource {
     required String password,
     required String firstName,
     required String lastName,
-    required String role,
-  }) async => {};
+  }) async =>
+      registerResponse;
   @override
   Future<UserModel> updateProfile({required String firstName, required String lastName}) async =>
       const UserModel(id: '1', email: '', firstName: '', lastName: '', role: '');
@@ -178,6 +179,37 @@ void main() {
 
       expect(result, isNull);
       expect(remoteDS.passedRefreshToken, isNull);
+    });
+
+    test('no crea una sesión local si el registro espera confirmación por email', () async {
+      remoteDS.registerResponse = {
+        'user': {
+          'id': 'user-2',
+          'email': 'new@mio.app',
+          'first_name': 'New',
+          'last_name': 'User',
+          'role': 'athlete',
+        },
+        'message': 'Cuenta creada. Verifica tu correo y luego inicia sesión.',
+      };
+
+      await expectLater(
+        repository.register(
+          email: 'new@mio.app',
+          password: 'password',
+          firstName: 'New',
+          lastName: 'User',
+        ),
+        throwsA(
+          isA<Exception>().having(
+            (error) => error.toString(),
+            'message',
+            contains('Verifica tu correo'),
+          ),
+        ),
+      );
+      expect(localDS.token, isNull);
+      expect(localDS.user, isNull);
     });
   });
 }

@@ -24,6 +24,26 @@ class UserRepository:
             return ProfileModel(**res.data[0])
         return None
 
+    def list_profiles(self, limit: int, offset: int) -> list[ProfileModel]:
+        """Lista perfiles para operaciones administrativas paginadas."""
+        result = (
+            self.admin_client.table("profiles")
+            .select("*")
+            .order("created_at", desc=True)
+            .range(offset, offset + limit - 1)
+            .execute()
+        )
+        return [ProfileModel(**row) for row in result.data or []]
+
+    def count_profiles_by_role(self, role: str) -> int:
+        result = (
+            self.admin_client.table("profiles")
+            .select("id", count="exact")
+            .eq("role", role)
+            .execute()
+        )
+        return result.count or 0
+
     def upsert_profile(self, profile_data: Dict[str, Any]) -> ProfileModel:
         """Inserta o actualiza un registro en la tabla profiles."""
         res = self.admin_client.table("profiles").upsert(profile_data).execute()

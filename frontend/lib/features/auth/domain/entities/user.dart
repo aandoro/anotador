@@ -3,7 +3,7 @@ class User {
   final String email;
   final String firstName;
   final String lastName;
-  final String role; // 'admin' | 'trainer'
+  final String role; // 'admin' | 'trainer' | 'athlete'
   final String? profileImageUrl;
 
   const User({
@@ -17,4 +17,6 @@ class User {
 
   String get fullName => '$firstName $lastName'.trim();
   bool get isAdmin => role == 'admin';
+  bool get isTrainer => role == 'trainer';
+  bool get isAthlete => role == 'athlete';
 }

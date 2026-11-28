@@ -1,4 +1,4 @@
-from typing import Optional, Literal
+from typing import Optional
 from pydantic import BaseModel, EmailStr, Field, field_validator
 from app.schemas.user import UserProfileResponse
 
@@ -8,7 +8,8 @@ class UserRegisterRequest(BaseModel):
     password: str = Field(..., min_length=6, description="Contraseña de al menos 6 caracteres")
     first_name: str = Field(..., min_length=1, max_length=100)
     last_name: str = Field(..., min_length=1, max_length=100)
-    role: Literal["admin", "trainer"] = "trainer"
+
+    model_config = {"extra": "forbid"}
 
 
 class UserLoginRequest(BaseModel):
@@ -52,3 +53,12 @@ class TokenResponse(BaseModel):
     expires_in: Optional[int] = None
     refresh_token: Optional[str] = None
     user: UserProfileResponse
+
+
+class RegistrationResponse(BaseModel):
+    access_token: Optional[str] = None
+    token_type: str = "bearer"
+    expires_in: Optional[int] = None
+    refresh_token: Optional[str] = None
+    user: UserProfileResponse
+    message: Optional[str] = None

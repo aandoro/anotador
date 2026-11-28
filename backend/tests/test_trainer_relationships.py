@@ -1,0 +1,355 @@
+import asyncio
+from datetime import datetime, timezone
+from pathlib import Path
+from types import SimpleNamespace
+from urllib.parse import parse_qs
+
+import pytest
+from fastapi import HTTPException
+
+from app.core.config import settings
+from app.models.user import ProfileModel
+from app.schemas.auth import UserRegisterRequest
+from app.schemas.user import UserProfileResponse
+from app.services.auth_service import AuthService
+from app.services.trainer_service import TrainerService
+
+
+def user(role="trainer", email="coach@example.com", user_id="trainer-1", verified=True):
+    return UserProfileResponse(
+        id=user_id,
+        email=email,
+        first_name="Sam",
+        last_name="Coach",
+        role=role,
+        email_verified=verified,
+    )
+
+
+class RegistrationAuthRepository:
+    def __init__(self):
+        self.signup = None
+
+    def sign_up(self, **kwargs):
+        self.signup = kwargs
+        return SimpleNamespace(
+            user=SimpleNamespace(id="new-athlete"),
+            session=SimpleNamespace(
+                access_token="access",
+                refresh_token="refresh",
+                expires_in=3600,
+            ),
+        )
+
+class RegistrationUserRepository:
+    def __init__(self):
+        self.profile = None
+
+    def get_profile_by_id(self, _user_id):
+        return self.profile
+
+    def upsert_profile(self, payload):
+        self.profile = ProfileModel(**payload)
+        return self.profile
+
+
+def test_public_registration_does_not_accept_or_assign_client_role():
+    with pytest.raises(Exception):
+        UserRegisterRequest(
+            email="athlete@example.com",
+            password="password",
+            first_name="A",
+            last_name="B",
+            role="trainer",
+        )
+
+    auth_repo = RegistrationAuthRepository()
+    user_repo = RegistrationUserRepository()
+    payload = UserRegisterRequest(
+        email="athlete@example.com",
+        password="password",
+        first_name="A",
+        last_name="B",
+    )
+    response = asyncio.run(AuthService(auth_repo, user_repo).register(payload))
+
+    assert auth_repo.signup["data"]["role"] == "athlete"
+    assert user_repo.profile.role == "athlete"
+    assert response.user.role == "athlete"
+
+    auth_repo = RegistrationAuthRepository()
+    auth_repo.sign_up = lambda **_kwargs: SimpleNamespace(
+        user=SimpleNamespace(id="new-athlete"),
+        session=None,
+    )
+    pending = asyncio.run(
+        AuthService(auth_repo, RegistrationUserRepository()).register(payload)
+    )
+    assert pending.access_token is None
+    assert "Verifica tu correo" in pending.message
+
+
+class MemoryTrainerRepository:
+    def __init__(self):
+        self.profile = {
+            "id": "athlete-1",
+            "email": "athlete@example.com",
+            "first_name": "Ari",
+            "last_name": "Athlete",
+            "role": "athlete",
+            "profile_image_url": None,
+        }
+        self.active = set()
+        self.pending = set()
+        self.invites = {}
+        self.unlink_requests = {}
+        self.relationship = {
+            "id": "rel-1",
+            "trainer_id": "trainer-1",
+            "athlete_id": "athlete-1",
+            "status": "active",
+            "created_at": datetime.now(timezone.utc),
+            "ended_at": None,
+        }
+
+    def find_athlete_by_email(self, email):
+        return self.profile if self.profile["email"] == email else None
+
+    def has_active_relationship(self, athlete_id):
+        return athlete_id in self.active
+
+    def has_pending_invitation(self, email):
+        return email in self.pending
+
+    def create_invitation(self, row):
+        self.invites[row["token_hash"]] = row
+        self.pending.add(row["email_normalized"])
+        return row
+
+    def cancel_invitation(self, token_hash):
+        self.invites.pop(token_hash, None)
+
+    def accept_invitation(self, token_hash, athlete_id, email):
+        row = self.invites.get(token_hash)
+        if not row or row["email_normalized"] != email:
+            raise ValueError("invalid")
+        if row["status"] == "accepted" and row.get("accepted_athlete_id") == athlete_id:
+            return self.relationship
+        if athlete_id in self.active:
+            raise ValueError("already linked")
+        self.active.add(athlete_id)
+        row["status"] = "accepted"
+        row["accepted_athlete_id"] = athlete_id
+        return {**self.relationship, "athlete_id": athlete_id}
+
+    def list_relationships(self, _user_id, _role):
+        key = "trainer_id" if _role == "trainer" else "athlete_id"
+        return (
+            [self.relationship]
+            if self.relationship["status"] == "active"
+            and self.relationship[key] == _user_id
+            else []
+        )
+
+    def get_profile(self, user_id):
+        if user_id == "athlete-1":
+            return self.profile
+        return {
+            "id": user_id,
+            "email": "coach@example.com",
+            "first_name": "Sam",
+            "last_name": "Coach",
+            "role": "trainer",
+        }
+
+    def get_relationship(self, relationship_id):
+        return self.relationship if relationship_id == "rel-1" and self.relationship["status"] == "active" else None
+
+    def create_unlink_request(self, row):
+        self.unlink_requests[row["token_hash"]] = row
+        return row
+
+    def cancel_unlink_request(self, token_hash):
+        self.unlink_requests.pop(token_hash, None)
+
+    def confirm_unlink(self, token_hash, confirmer_id, email):
+        row = self.unlink_requests.get(token_hash)
+        if not row or row["confirmer_id"] != confirmer_id or row["recipient_email"] != email:
+            raise ValueError("invalid confirmation")
+        if row["status"] == "confirmed":
+            return {**self.relationship, "_already_confirmed": True}
+        self.relationship["status"] = "ended"
+        self.relationship["ended_at"] = datetime.now(timezone.utc)
+        row["status"] = "confirmed"
+        return self.relationship
+
+    def end_relationship(self, relationship_id, admin_id):
+        if relationship_id != "rel-1":
+            return None
+        self.relationship["status"] = "ended"
+        self.relationship["ended_at"] = datetime.now(timezone.utc)
+        self.relationship["ended_by"] = admin_id
+        return self.relationship
+
+
+class MemoryRecordRepository:
+    def list_by_user_id(self, _user_id):
+        return []
+
+class MemoryAuthRepository:
+    def generate_email_action_link(self, _email, _link_type, redirect_to, _user_data=None):
+        return redirect_to
+
+
+def make_service(monkeypatch, repo=None):
+    monkeypatch.setattr(settings, "FRONTEND_AUTH_CALLBACK_URL", "https://app.example/callback")
+    monkeypatch.setattr("app.services.trainer_service.send_action_email", lambda *args: None)
+    return TrainerService(
+        repo or MemoryTrainerRepository(),
+        MemoryRecordRepository(),
+        MemoryAuthRepository(),
+    )
+
+
+def action_token(body):
+    link = next(word for word in body.split() if word.startswith("https://app.example/"))
+    return parse_qs(link.split("?", 1)[1])["relationship_token"][0]
+
+
+def test_search_is_exact_and_only_returns_basic_eligible_athlete(monkeypatch):
+    service = make_service(monkeypatch)
+    result = asyncio.run(service.search(user(), "ATHLETE@example.com"))
+    assert result["eligible"] is True
+    assert result["athlete"].first_name == "Ari"
+    assert "email" not in result["athlete"].model_dump()
+
+    repo = service.repository
+    repo.active.add("athlete-1")
+    unavailable = asyncio.run(service.search(user(), "athlete@example.com"))
+    assert unavailable == {
+        "eligible": False,
+        "registered": True,
+        "pending_invitation": False,
+        "athlete": None,
+    }
+    missing = asyncio.run(service.search(user(), "other@example.com"))
+    assert missing["registered"] is False and missing["eligible"] is True
+    repo.pending.add("other@example.com")
+    pending = asyncio.run(service.search(user(), "other@example.com"))
+    assert pending["pending_invitation"] is True and pending["eligible"] is False
+    repo.profile["email"] = "other@example.com"
+    repo.profile["role"] = "trainer"
+    unavailable_role = asyncio.run(service.search(user(), "other@example.com"))
+    assert unavailable_role == {
+        "eligible": False,
+        "registered": False,
+        "pending_invitation": False,
+        "athlete": None,
+    }
+
+
+def test_nontrainer_search_and_unrelated_athlete_detail_are_denied(monkeypatch):
+    service = make_service(monkeypatch)
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(service.search(user("athlete"), "athlete@example.com"))
+    assert exc.value.status_code == 403
+
+    service.repository.active.add("athlete-1")
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(service.get_athlete_detail(user(user_id="trainer-2"), "athlete-1"))
+    assert exc.value.status_code == 404
+
+
+def test_invitation_token_is_hashed_and_acceptance_requires_verified_exact_email(monkeypatch):
+    service = make_service(monkeypatch)
+    emails = []
+    monkeypatch.setattr(
+        "app.services.trainer_service.send_action_email",
+        lambda *args: emails.append(args),
+    )
+    result = asyncio.run(service.invite(user(), "athlete@example.com"))
+    assert result["message"].startswith("Invitación enviada")
+    assert len(service.repository.invites) == 1
+    token_hash = next(iter(service.repository.invites))
+    assert len(token_hash) == 64
+
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(service.accept_invitation(user("athlete", "athlete@example.com", "athlete-1", False), "x" * 64))
+    assert exc.value.status_code == 403
+
+    raw_token = action_token(emails[0][2])
+    assert "relationship_flow=invite" in emails[0][2]
+    assert service._hash_token(raw_token) == token_hash
+
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(service.accept_invitation(user("athlete", "other@example.com", "athlete-1"), raw_token))
+    assert exc.value.status_code == 409
+    accepted = asyncio.run(
+        service.accept_invitation(user("athlete", "athlete@example.com", "athlete-1"), raw_token)
+    )
+    assert accepted.athlete_id == "athlete-1"
+    repeated = asyncio.run(
+        service.accept_invitation(user("athlete", "athlete@example.com", "athlete-1"), raw_token)
+    )
+    assert repeated.id == accepted.id
+
+
+def test_unlink_requires_other_party_and_admin_override_is_immediate(monkeypatch):
+    service = make_service(monkeypatch)
+    emails = []
+    monkeypatch.setattr(
+        "app.services.trainer_service.send_action_email",
+        lambda *args: emails.append(args),
+    )
+    asyncio.run(service.request_unlink(user(), "rel-1"))
+    assert service.repository.relationship["status"] == "active"
+    request_token = action_token(emails[0][2])
+    with pytest.raises(HTTPException):
+        asyncio.run(service.confirm_unlink(user(), "x" * 64))
+
+    athlete = user("athlete", "athlete@example.com", "athlete-1")
+    result = asyncio.run(service.confirm_unlink(athlete, request_token))
+    assert result["message"] == "Relación finalizada."
+    assert service.repository.relationship["status"] == "ended"
+    repeated = asyncio.run(service.confirm_unlink(athlete, request_token))
+    assert repeated["message"] == "Relación finalizada."
+
+    service.repository.relationship["status"] = "active"
+    with pytest.raises(HTTPException):
+        asyncio.run(service.admin_unlink(user(), "rel-1"))
+    asyncio.run(service.admin_unlink(user("admin"), "rel-1"))
+    assert service.repository.relationship["ended_by"] == "trainer-1"
+
+
+def test_relationship_and_mail_flows_are_versioned_and_configurable():
+    migration = (Path(__file__).parents[1] / "supabase/schema_trainer_athletes.sql").read_text()
+    assert "uq_trainer_athletes_active_athlete" in migration
+    assert "lower(email) = 'kbeandoro@gmail.com'" in migration
+    assert "role = 'trainer' OR role IS NULL" in migration
+    assert "THEN 'athlete'" in migration
+    assert "accept_trainer_invitation" in migration
+    assert "confirm_trainer_unlink" in migration
+    assert "FOR UPDATE" in migration
+    sender_source = (Path(__file__).parents[1] / "app/utils/email_sender.py").read_text()
+    assert "SMTP_PASSWORD" in sender_source
+    assert "FRONTEND_AUTH_CALLBACK_URL" in sender_source
+
+
+def test_mock_auth_preserves_each_supported_role_on_refresh(monkeypatch):
+    monkeypatch.setattr(settings, "USE_MOCK_AUTH", True)
+    service = AuthService()
+    for email, expected_role in (
+        ("athlete@example.com", "athlete"),
+        ("trainer@example.com", "trainer"),
+        ("admin@example.com", "admin"),
+    ):
+        login = asyncio.run(
+            service.login(type("Login", (), {"email": email, "password": "unused"})())
+        )
+        refreshed = asyncio.run(
+            service.refresh_token(
+                type("Refresh", (), {"refresh_token": login.refresh_token})()
+            )
+        )
+        assert login.user.role == expected_role
+        assert refreshed.user.role == expected_role

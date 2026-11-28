@@ -20,14 +20,19 @@ class AuthProvider extends ChangeNotifier {
   bool get isActionLoading => _isActionLoading;
   bool get isAuthenticated => _status == AuthStatus.authenticated;
 
-  Future<void> checkAuthStatus() async {
+  Future<void> checkAuthStatus({Uri? authCallbackUri}) async {
     _status = AuthStatus.authenticating;
+    _errorMessage = null;
     notifyListeners();
 
     try {
-      _currentUser = await _repository.restoreSession();
+      _currentUser = authCallbackUri == null
+          ? null
+          : await _repository.completeEmailCallback(authCallbackUri);
+      _currentUser ??= await _repository.restoreSession();
       _status = _currentUser != null ? AuthStatus.authenticated : AuthStatus.unauthenticated;
     } catch (e) {
+      _errorMessage = e.toString();
       _status = AuthStatus.unauthenticated;
     } finally {
       notifyListeners();
@@ -58,7 +63,6 @@ class AuthProvider extends ChangeNotifier {
     required String password,
     required String firstName,
     required String lastName,
-    required String role,
   }) async {
     _isActionLoading = true;
     _errorMessage = null;
@@ -70,7 +74,6 @@ class AuthProvider extends ChangeNotifier {
         password: password,
         firstName: firstName.trim(),
         lastName: lastName.trim(),
-        role: role,
       );
       _status = AuthStatus.authenticated;
       _isActionLoading = false;

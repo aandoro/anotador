@@ -57,3 +57,15 @@ pytest -v
 4. Health check: `GET /api/v1/health`.
 
 Detalle completo: [`docs/despliegue_cloud_y_pwa.md`](../docs/despliegue_cloud_y_pwa.md).
+
+### Relaciones atleta-entrenador
+
+Antes de habilitar invitaciones, respalda `public.profiles` y ejecuta manualmente
+[`supabase/schema_trainer_athletes.sql`](supabase/schema_trainer_athletes.sql) en el
+SQL Editor de Supabase. Configura `FRONTEND_AUTH_CALLBACK_URL` y las variables
+`SMTP_*` del `.env.example` en el backend; el relay SMTP debe estar habilitado
+para el proyecto Supabase. Agrega el callback web a las URLs permitidas de
+Supabase Auth y configúralo en la plantilla de confirmación de email. El rol
+`trainer` se provisiona solo por administración/backend, nunca desde registro
+público. Los enlaces requieren el callback web; la app aún no incluye asociación
+de universal/app links para Android/iOS.

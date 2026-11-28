@@ -1,0 +1,41 @@
+from datetime import datetime
+from typing import Optional
+
+from pydantic import BaseModel, EmailStr, Field
+
+
+class InvitationCreateRequest(BaseModel):
+    email: EmailStr
+
+
+class InvitationCreateResponse(BaseModel):
+    message: str
+    invitation_token: Optional[str] = None
+
+
+class AthleteSummary(BaseModel):
+    id: str
+    first_name: str
+    last_name: str
+    profile_image_url: Optional[str] = None
+    relationship_id: Optional[str] = None
+    unlink_pending: bool = False
+
+
+class RelationshipResponse(BaseModel):
+    id: str
+    trainer_id: str
+    athlete_id: str
+    status: str
+    created_at: datetime
+    ended_at: Optional[datetime] = None
+    unlink_pending: bool = False
+
+
+class TokenRequest(BaseModel):
+    token: str = Field(..., min_length=32, max_length=256)
+
+
+class UnlinkRequestResponse(BaseModel):
+    message: str
+    unlink_pending: bool = True

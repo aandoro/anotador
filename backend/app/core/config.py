@@ -70,6 +70,13 @@ class Settings(BaseSettings):
     SUPABASE_SERVICE_ROLE_KEY: str = ""
     SUPABASE_JWT_SECRET: str = ""
     SUPABASE_AVATARS_BUCKET: str = "profiles"
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USERNAME: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM_EMAIL: str = ""
+    SMTP_USE_TLS: bool = True
+    FRONTEND_AUTH_CALLBACK_URL: str = ""
 
     # Mock Auth for local development when Supabase is paused or unavailable
     USE_MOCK_AUTH: bool = False

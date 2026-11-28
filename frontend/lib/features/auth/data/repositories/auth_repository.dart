@@ -16,7 +16,13 @@ class AuthRepository {
 
   Future<UserModel> login(String email, String password) async {
     final data = await remoteDataSource.login(email, password);
-    final token = data['access_token'] as String;
+    final token = data['access_token'] as String?;
+    if (token == null || token.isEmpty) {
+      throw Exception(
+        data['message'] as String? ??
+            'Cuenta creada. Verifica tu correo y luego inicia sesión.',
+      );
+    }
     final refreshToken = data['refresh_token'] as String?;
     final user = UserModel.fromJson(data['user'] as Map<String, dynamic>);
     apiClient.setAuthToken(token);
@@ -33,16 +39,20 @@ class AuthRepository {
     required String password,
     required String firstName,
     required String lastName,
-    required String role,
   }) async {
     final data = await remoteDataSource.register(
       email: email,
       password: password,
       firstName: firstName,
       lastName: lastName,
-      role: role,
     );
-    final token = data['access_token'] as String;
+    final token = data['access_token'] as String?;
+    if (token == null || token.isEmpty) {
+      throw Exception(
+        data['message'] as String? ??
+            'Cuenta creada. Verifica tu correo y luego inicia sesión.',
+      );
+    }
     final refreshToken = data['refresh_token'] as String?;
     final user = UserModel.fromJson(data['user'] as Map<String, dynamic>);
     apiClient.setAuthToken(token);
@@ -52,6 +62,31 @@ class AuthRepository {
       user: user,
     );
     return user;
+  }
+
+  Future<UserModel?> completeEmailCallback(Uri uri) async {
+    final fragment = uri.fragment.isEmpty
+        ? <String, String>{}
+        : Uri.splitQueryString(uri.fragment);
+    final accessToken =
+        fragment['access_token'] ?? uri.queryParameters['access_token'];
+    if (accessToken == null || accessToken.isEmpty) return null;
+
+    final refreshToken =
+        fragment['refresh_token'] ?? uri.queryParameters['refresh_token'];
+    apiClient.setAuthToken(accessToken);
+    try {
+      final user = await remoteDataSource.getProfile();
+      await localDataSource.saveSession(
+        token: accessToken,
+        refreshToken: refreshToken,
+        user: user,
+      );
+      return user;
+    } catch (_) {
+      await logout();
+      rethrow;
+    }
   }
 
   Future<UserModel?> restoreSession() async {

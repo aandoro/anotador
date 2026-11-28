@@ -273,7 +273,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             ),
                           ),
                           child: Text(
-                            (user?.role ?? 'trainer').toUpperCase(),
+                            switch (user?.role ?? 'athlete') {
+                              'admin' => 'ADMIN',
+                              'trainer' => 'ENTRENADOR',
+                              _ => 'ATLETA',
+                            },
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.bold,

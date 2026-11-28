@@ -16,7 +16,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _lastNameController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
-  static const String _defaultRole = 'trainer';
   bool _obscurePassword = true;
 
   @override
@@ -37,7 +36,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
       password: _passwordController.text,
       firstName: _firstNameController.text,
       lastName: _lastNameController.text,
-      role: _defaultRole,
     );
 
     if (success && mounted) {
@@ -57,7 +55,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     final authProvider = context.watch<AuthProvider>();
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Crear Cuenta')),
+      appBar: AppBar(title: const Text('Crear cuenta de atleta')),
       body: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24.0),
@@ -75,7 +73,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       const Text(
-                        'Registro de Usuario',
+                        'Registro de Atleta',
                         textAlign: TextAlign.center,
                         style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
                       ),

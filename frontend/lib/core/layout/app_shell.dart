@@ -1,7 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../../features/auth/presentation/providers/auth_provider.dart';
+import '../../core/constants/api_endpoints.dart';
+import '../../core/network/api_client.dart';
 import '../../features/dashboard/presentation/screens/dashboard_screen.dart';
 import '../../features/profile/presentation/screens/profile_screen.dart';
 import '../../features/records/presentation/screens/records_screen.dart';
+import '../../features/trainer/presentation/screens/trainer_athletes_screen.dart';
 
 class AppShell extends StatefulWidget {
   const AppShell({super.key});
@@ -12,12 +17,47 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   int _selectedIndex = 0;
+  bool _handledEmailAction = false;
 
-  static const List<Widget> _screens = [
-    DashboardScreen(),
-    RecordsScreen(),
-    ProfileScreen(),
-  ];
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _handleEmailAction());
+  }
+
+  Future<void> _handleEmailAction() async {
+    if (_handledEmailAction) return;
+    final uri = Uri.base;
+    final token = uri.queryParameters['relationship_token'];
+    final flow = uri.queryParameters['relationship_flow'];
+    if (!{'invite', 'unlink'}.contains(flow) || token == null) return;
+    _handledEmailAction = true;
+    try {
+      await context.read<ApiClient>().post(
+        flow == 'invite'
+            ? ApiEndpoints.trainerAcceptInvitation
+            : ApiEndpoints.trainerConfirmUnlink,
+        body: {'token': token},
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              flow == 'invite'
+                  ? 'Invitación aceptada. Ya tienes un entrenador relacionado.'
+                  : 'Relación finalizada y ambas partes notificadas.',
+            ),
+          ),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('No se pudo procesar el enlace: $error')),
+        );
+      }
+    }
+  }
 
   void _onDestinationSelected(int index) {
     if (index == _selectedIndex) return;
@@ -29,6 +69,46 @@ class _AppShellState extends State<AppShell> {
   @override
   Widget build(BuildContext context) {
     final bool isWideScreen = MediaQuery.sizeOf(context).width >= 640;
+    final user = context.watch<AuthProvider>().currentUser;
+    final isTrainer = user?.isTrainer == true;
+    final isAthlete = user?.isAthlete == true;
+    final destinations = isTrainer
+        ? const [
+            (Icons.dashboard_outlined, Icons.dashboard, 'Inicio'),
+            (Icons.people_outline, Icons.people, 'Atletas'),
+            (Icons.person_outline, Icons.person, 'Perfil'),
+          ]
+        : isAthlete
+            ? const [
+                (Icons.dashboard_outlined, Icons.dashboard, 'Inicio'),
+                (Icons.fitness_center_outlined, Icons.fitness_center, 'Records'),
+                (Icons.people_outline, Icons.people, 'Entrenador'),
+                (Icons.person_outline, Icons.person, 'Perfil'),
+              ]
+        : const [
+            (Icons.dashboard_outlined, Icons.dashboard, 'Inicio'),
+            (Icons.fitness_center_outlined, Icons.fitness_center, 'Records'),
+            (Icons.person_outline, Icons.person, 'Perfil'),
+          ];
+    final screens = isTrainer
+        ? [
+            const DashboardScreen(),
+            const TrainerAthletesScreen(),
+            const ProfileScreen(),
+          ]
+        : isAthlete
+            ? [
+                const DashboardScreen(),
+                const RecordsScreen(),
+                const TrainerAthletesScreen(isTrainer: false),
+                const ProfileScreen(),
+              ]
+        : const [
+            DashboardScreen(),
+            RecordsScreen(),
+            ProfileScreen(),
+          ];
+    if (_selectedIndex >= screens.length) _selectedIndex = 0;
 
     return Scaffold(
       body: Row(
@@ -38,30 +118,20 @@ class _AppShellState extends State<AppShell> {
               selectedIndex: _selectedIndex,
               onDestinationSelected: _onDestinationSelected,
               labelType: NavigationRailLabelType.all,
-              destinations: const [
-                NavigationRailDestination(
-                  icon: Icon(Icons.dashboard_outlined),
-                  selectedIcon: Icon(Icons.dashboard),
-                  label: Text('Inicio'),
-                ),
-                NavigationRailDestination(
-                  icon: Icon(Icons.fitness_center_outlined),
-                  selectedIcon: Icon(Icons.fitness_center),
-                  label: Text('Records'),
-                ),
-                NavigationRailDestination(
-                  icon: Icon(Icons.person_outline),
-                  selectedIcon: Icon(Icons.person),
-                  label: Text('Perfil'),
-                ),
-              ],
+              destinations: destinations
+                  .map((item) => NavigationRailDestination(
+                        icon: Icon(item.$1),
+                        selectedIcon: Icon(item.$2),
+                        label: Text(item.$3),
+                      ))
+                  .toList(),
             ),
             const VerticalDivider(thickness: 1, width: 1),
           ],
           Expanded(
             child: IndexedStack(
               index: _selectedIndex,
-              children: _screens,
+              children: screens,
             ),
           ),
         ],
@@ -71,23 +141,13 @@ class _AppShellState extends State<AppShell> {
           : NavigationBar(
               selectedIndex: _selectedIndex,
               onDestinationSelected: _onDestinationSelected,
-              destinations: const [
-                NavigationDestination(
-                  icon: Icon(Icons.dashboard_outlined),
-                  selectedIcon: Icon(Icons.dashboard),
-                  label: 'Inicio',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.fitness_center_outlined),
-                  selectedIcon: Icon(Icons.fitness_center),
-                  label: 'Records',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.person_outline),
-                  selectedIcon: Icon(Icons.person),
-                  label: 'Perfil',
-                ),
-              ],
+              destinations: destinations
+                  .map((item) => NavigationDestination(
+                        icon: Icon(item.$1),
+                        selectedIcon: Icon(item.$2),
+                        label: item.$3,
+                      ))
+                  .toList(),
             ),
     );
   }

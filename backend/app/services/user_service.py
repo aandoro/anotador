@@ -28,6 +28,41 @@ class UserService:
             )
         return UserProfileResponse(**profile.model_dump())
 
+    async def list_users(self, limit: int, offset: int) -> list[UserProfileResponse]:
+        profiles = self.user_repo.list_profiles(limit=limit, offset=offset)
+        return [UserProfileResponse(**profile.model_dump()) for profile in profiles]
+
+    async def update_user_role(
+        self,
+        admin: UserProfileResponse,
+        user_id: str,
+        role: str,
+    ) -> UserProfileResponse:
+        if admin.role != "admin":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Se requieren permisos de administrador",
+            )
+        profile = self.user_repo.get_profile_by_id(user_id)
+        if not profile:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Perfil de usuario no encontrado",
+            )
+        if profile.role == "admin" and role != "admin":
+            if self.user_repo.count_profiles_by_role("admin") <= 1:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="No se puede quitar el rol del único administrador",
+                )
+        updated = self.user_repo.update_profile(user_id, {"role": role})
+        if not updated:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="No se pudo actualizar el rol",
+            )
+        return UserProfileResponse(**updated.model_dump())
+
     async def update_profile(
         self,
         user_id: str,
