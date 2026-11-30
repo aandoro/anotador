@@ -99,12 +99,18 @@ class _TrainerAthletesScreenState extends State<TrainerAthletesScreen> {
 
   void _addInvite(Map<String, dynamic> invite) {
     final key = invite['athlete_id'] ?? invite['email'];
-    if (_selectedInvites.any(
+    final alreadySelected = _selectedInvites.any(
       (item) => (item['athlete_id'] ?? item['email']) == key,
-    )) {
-      return;
-    }
-    setState(() => _selectedInvites.add(invite));
+    );
+    _searchDebounce?.cancel();
+    _searchGeneration++;
+    _searchController.clear();
+    setState(() {
+      if (!alreadySelected) _selectedInvites.add(invite);
+      _searchResults = [];
+      _searching = false;
+      _error = null;
+    });
   }
 
   Future<void> _sendInvitations() async {

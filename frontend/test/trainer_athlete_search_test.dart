@@ -74,6 +74,8 @@ void main() {
       expect(find.text('Ari Athlete'), findsOneWidget);
       await tester.tap(find.text('Ari Athlete'));
       await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, isEmpty);
+      expect(find.text('Ari Athlete'), findsOneWidget);
       expect(find.text('Destinatarios seleccionados'), findsOneWidget);
       expect(find.text('Enviar invitaciones'), findsOneWidget);
 
@@ -95,6 +97,8 @@ void main() {
       expect(find.text(newEmail), findsOneWidget);
       await tester.tap(find.text(newEmail));
       await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, isEmpty);
+      expect(find.text(newEmail), findsOneWidget);
       await tester.tap(find.text('Enviar invitaciones'));
       await tester.pumpAndSettle();
       expect(invitationBodies.last, {'email': newEmail});
