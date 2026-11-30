@@ -76,6 +76,7 @@ class Settings(BaseSettings):
     SMTP_PASSWORD: str = ""
     SMTP_FROM_EMAIL: str = ""
     SMTP_USE_TLS: bool = True
+    SMTP_USE_SSL: bool = False
     FRONTEND_AUTH_CALLBACK_URL: str = ""
 
     # Mock Auth for local development when Supabase is paused or unavailable

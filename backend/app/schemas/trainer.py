@@ -1,11 +1,18 @@
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, model_validator
 
 
 class InvitationCreateRequest(BaseModel):
-    email: EmailStr
+    email: Optional[EmailStr] = None
+    athlete_id: Optional[str] = None
+
+    @model_validator(mode="after")
+    def require_single_invitation_target(self):
+        if (self.email is None) == (self.athlete_id is None):
+            raise ValueError("Indica un email o un atleta, pero no ambos")
+        return self
 
 
 class InvitationCreateResponse(BaseModel):

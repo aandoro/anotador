@@ -6,10 +6,12 @@ from urllib.parse import parse_qs
 
 import pytest
 from fastapi import HTTPException
+from pydantic import ValidationError
 
 from app.core.config import settings
 from app.models.user import ProfileModel
 from app.schemas.auth import UserRegisterRequest
+from app.schemas.trainer import InvitationCreateRequest
 from app.schemas.user import UserProfileResponse
 from app.services.auth_service import AuthService
 from app.services.trainer_service import TrainerService
@@ -115,6 +117,20 @@ class MemoryTrainerRepository:
     def find_athlete_by_email(self, email):
         return self.profile if self.profile["email"] == email else None
 
+    def search_athletes_by_name(self, query):
+        query = query.lower()
+        return [
+            self.profile
+        ] if query in self.profile["first_name"].lower() or query in self.profile["last_name"].lower() else []
+
+    def available_athletes(self, profiles):
+        return [
+            profile
+            for profile in profiles
+            if profile["id"] not in self.active
+            and profile["email"] not in self.pending
+        ]
+
     def has_active_relationship(self, athlete_id):
         return athlete_id in self.active
 
@@ -216,36 +232,25 @@ def action_token(body):
     return parse_qs(link.split("?", 1)[1])["relationship_token"][0]
 
 
-def test_search_is_exact_and_only_returns_basic_eligible_athlete(monkeypatch):
+def test_search_by_name_returns_only_available_athletes(monkeypatch):
     service = make_service(monkeypatch)
-    result = asyncio.run(service.search(user(), "ATHLETE@example.com"))
-    assert result["eligible"] is True
-    assert result["athlete"].first_name == "Ari"
-    assert "email" not in result["athlete"].model_dump()
+    result = asyncio.run(service.search(user(), "ari"))
+    assert result["athletes"][0]["first_name"] == "Ari"
+    assert "email" not in result["athletes"][0]
+
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(service.search(user(), "ar"))
+    assert exc.value.status_code == 422
 
     repo = service.repository
     repo.active.add("athlete-1")
-    unavailable = asyncio.run(service.search(user(), "athlete@example.com"))
-    assert unavailable == {
-        "eligible": False,
-        "registered": True,
-        "pending_invitation": False,
-        "athlete": None,
-    }
-    missing = asyncio.run(service.search(user(), "other@example.com"))
-    assert missing["registered"] is False and missing["eligible"] is True
-    repo.pending.add("other@example.com")
-    pending = asyncio.run(service.search(user(), "other@example.com"))
-    assert pending["pending_invitation"] is True and pending["eligible"] is False
-    repo.profile["email"] = "other@example.com"
-    repo.profile["role"] = "trainer"
-    unavailable_role = asyncio.run(service.search(user(), "other@example.com"))
-    assert unavailable_role == {
-        "eligible": False,
-        "registered": False,
-        "pending_invitation": False,
-        "athlete": None,
-    }
+    unavailable = asyncio.run(service.search(user(), "ari"))
+    assert unavailable["athletes"] == []
+
+    repo.active.clear()
+    repo.pending.add("athlete@example.com")
+    pending = asyncio.run(service.search(user(), "athlete"))
+    assert pending["athletes"] == []
 
 
 def test_nontrainer_search_and_unrelated_athlete_detail_are_denied(monkeypatch):
@@ -268,7 +273,7 @@ def test_invitation_token_is_hashed_and_acceptance_requires_verified_exact_email
         lambda *args: emails.append(args),
     )
     result = asyncio.run(service.invite(user(), "athlete@example.com"))
-    assert result["message"].startswith("Invitación enviada")
+    assert "servidor de correo aceptó" in result["message"]
     assert len(service.repository.invites) == 1
     token_hash = next(iter(service.repository.invites))
     assert len(token_hash) == 64
@@ -292,6 +297,26 @@ def test_invitation_token_is_hashed_and_acceptance_requires_verified_exact_email
         service.accept_invitation(user("athlete", "athlete@example.com", "athlete-1"), raw_token)
     )
     assert repeated.id == accepted.id
+
+
+def test_invitation_can_target_selected_athlete_without_exposing_email(monkeypatch):
+    service = make_service(monkeypatch)
+    emails = []
+    monkeypatch.setattr(
+        "app.services.trainer_service.send_action_email",
+        lambda *args: emails.append(args),
+    )
+    result = asyncio.run(
+        service.invite(user(), athlete_id="athlete-1")
+    )
+    assert "aceptó" in result["message"]
+    assert emails[0][0] == "athlete@example.com"
+    assert InvitationCreateRequest(athlete_id="athlete-1").athlete_id == "athlete-1"
+    assert str(InvitationCreateRequest(email="new@example.com").email) == "new@example.com"
+    with pytest.raises(ValidationError):
+        InvitationCreateRequest()
+    with pytest.raises(ValidationError):
+        InvitationCreateRequest(email="new@example.com", athlete_id="athlete-1")
 
 
 def test_unlink_requires_other_party_and_admin_override_is_immediate(monkeypatch):

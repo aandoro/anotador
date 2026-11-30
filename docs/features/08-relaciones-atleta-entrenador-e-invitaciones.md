@@ -8,7 +8,7 @@ Permitir que un entrenador invite a un atleta por email, consulte los datos bás
 
 - El registro público siempre crea `athlete`; nunca acepta un rol desde el cliente.
 - `trainer` se asigna por provisionamiento administrativo/backend. La migración preserva `kbeandoro@gmail.com` como entrenador y convierte los demás usuarios `trainer` existentes en `athlete`.
-- La búsqueda es por email exacto. Solo muestra nombre e imagen básica de atletas elegibles; no muestra email ni records. Para direcciones sin cuenta ofrece enviar un enlace de acceso/registro.
+- El buscador consulta por nombre o apellido desde tres caracteres, con debounce. Solo muestra atletas elegibles y datos básicos; no expone email ni records. El entrenador selecciona uno o varios resultados y los envía desde una lista inferior. Si no hay coincidencias y el texto es un email válido, ofrece ese email sin datos adicionales para invitar una cuenta nueva.
 - Una invitación solo se consume tras autenticar una cuenta cuyo email haya sido verificado en Supabase Auth y coincida exactamente con el destinatario. La app consume la invitación usando el token exacto del enlace; no se aceptan invitaciones solo por coincidir el email. El token es aleatorio, de un solo uso, expira en siete días y solo se conserva su hash.
 - Hay como máximo un entrenador activo por atleta. La restricción única parcial de PostgreSQL es la autoridad frente a carreras; las relaciones finalizadas permanecen en historial.
 - Entrenadores pueden leer nombre, imagen y PRs de sus atletas relacionados, nunca escribir sus PRs. La autorización se valida explícitamente en servicios del backend que consultan con `service_role`.
@@ -19,8 +19,8 @@ Atleta o entrenador puede iniciar la solicitud. Se envía un enlace de un solo u
 
 ## 4. Contrato API
 
-- `GET /api/v1/trainers/search?email=...`: candidato elegible mínimo o respuesta sin candidato.
-- `POST /api/v1/trainers/invitations`: crea token y envía enlace.
+- `GET /api/v1/trainers/search?q=...`: atletas disponibles coincidentes por nombre/apellido (mínimo tres caracteres).
+- `POST /api/v1/trainers/invitations`: crea token y envía enlace para un `athlete_id` seleccionado o un `email` sin cuenta.
 - `POST /api/v1/trainers/invitations/accept`: consumo autenticado y verificado del token exacto recibido en el enlace.
 - `GET /api/v1/trainers/athletes`: lista activa para entrenador o atleta.
 - `GET /api/v1/trainers/athletes/{athlete_id}`: detalle/PRs; 404 para relación inexistente o ajena.
@@ -34,9 +34,9 @@ Los valores de email se normalizan en backend. La API no devuelve emails en resu
 
 Aplicar manualmente `backend/supabase/schema_trainer_athletes.sql` después de exportar/respaldar perfiles. El SQL es repetible, añade constraints/tablas/índices parciales y funciones transaccionales para aceptación y confirmación; no elimina perfiles ni records. Los datos legacy `trainer` se migran manteniendo la cuenta confirmada y convirtiendo el resto en atletas.
 
-Configurar en el backend `FRONTEND_AUTH_CALLBACK_URL` y las variables `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL` y `SMTP_USE_TLS`. El relay SMTP debe estar habilitado/configurado para el proyecto Supabase. Configurar también las URLs permitidas de redirect y las plantillas de Supabase Auth para regresar al callback web de Flutter. La cuenta nueva confirma primero su email; si el registro no devuelve una sesión, la app informa que debe verificar el correo e iniciar sesión. El callback Flutter admite la confirmación de desvinculación desde web.
+Configurar en el backend `FRONTEND_AUTH_CALLBACK_URL` y las variables `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `SMTP_USE_TLS` y, para SSL implícito (comúnmente puerto 465), `SMTP_USE_SSL=true` junto con `SMTP_USE_TLS=false`. Supabase Auth `generate_link` solo genera el enlace: el backend lo envía por su propio SMTP, independiente del mailer configurado en Supabase. En Supabase, agregar el callback a las URLs permitidas de redirect. La cuenta nueva confirma primero su email; si el registro no devuelve una sesión, la app informa que debe verificar el correo e iniciar sesión. El callback Flutter admite la confirmación de desvinculación desde web.
 
-El callback web de Flutter consume tokens de invitación y confirmación de desvinculación una vez que existe una sesión. La app actual no tiene plugin ni configuración de universal/app links nativos. Para Android/iOS, el callback y los enlaces de email deben abrir la app mediante configuración nativa de deep links antes del despliegue móvil. Sin SMTP y URLs de redirect configuradas, las operaciones de invitación y notificación fallan explícitamente (503); no se considera un envío simulado.
+El callback web de Flutter consume tokens de invitación y confirmación de desvinculación una vez que existe una sesión. La app actual no tiene plugin ni configuración de universal/app links nativos. Para Android/iOS, el callback y los enlaces de email deben abrir la app mediante configuración nativa de deep links antes del despliegue móvil. Sin SMTP y URLs de redirect configuradas, las operaciones de invitación y notificación fallan explícitamente (503); no se considera un envío simulado. Un éxito significa que el relay aceptó el mensaje, no que el destinatario lo recibió en su bandeja: revisar logs de entrega del proveedor, spam, dominio/from verificado, credenciales y puerto/TLS si no llega.
 
 ## 6. Pruebas y criterios de aceptación
 

@@ -49,65 +49,56 @@ class TrainerService:
         query.update({"relationship_flow": flow, "relationship_token": token})
         return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
 
-    async def search(self, user: UserProfileResponse, email: str):
+    async def search(self, user: UserProfileResponse, query: str):
         self._require_role(user, "trainer")
-        normalized_email = email.strip().lower()
+        normalized_query = query.strip()
+        if len(normalized_query) < 3:
+            raise HTTPException(status_code=422, detail="Escribe al menos 3 letras para buscar")
         try:
-            profile = await asyncio.to_thread(self.repository.find_athlete_by_email, normalized_email)
-            if not profile or profile.get("email", "").lower() != normalized_email:
-                pending = await asyncio.to_thread(
-                    self.repository.has_pending_invitation, normalized_email
-                )
-                return {
-                    "eligible": not pending,
-                    "registered": False,
-                    "pending_invitation": pending,
-                    "athlete": None,
-                }
-            if profile.get("role") != "athlete":
-                return {
-                    "eligible": False,
-                    "registered": False,
-                    "pending_invitation": False,
-                    "athlete": None,
-                }
-            eligible = not await asyncio.to_thread(
-                self.repository.has_active_relationship, profile["id"]
-            ) and not await asyncio.to_thread(
-                self.repository.has_pending_invitation, normalized_email
+            profiles = await asyncio.to_thread(
+                self.repository.search_athletes_by_name, normalized_query
             )
-            if not eligible:
-                return {
-                    "eligible": False,
-                    "registered": True,
-                    "pending_invitation": await asyncio.to_thread(
-                        self.repository.has_pending_invitation, normalized_email
-                    ),
-                    "athlete": None,
-                }
+            eligible_profiles = await asyncio.to_thread(
+                self.repository.available_athletes, profiles
+            )
             return {
-                "eligible": True,
-                "registered": True,
-                "pending_invitation": False,
-                "athlete": AthleteSummary(
-                    id=profile["id"],
-                    first_name=profile["first_name"],
-                    last_name=profile["last_name"],
-                    profile_image_url=profile.get("profile_image_url"),
-                ),
+                "athletes": [
+                    AthleteSummary(
+                        id=profile["id"],
+                        first_name=profile["first_name"],
+                        last_name=profile["last_name"],
+                        profile_image_url=profile.get("profile_image_url"),
+                    ).model_dump()
+                    for profile in eligible_profiles
+                ]
             }
         except HTTPException:
             raise
         except Exception as exc:
             raise HTTPException(status_code=503, detail="No se pudo completar la búsqueda") from exc
 
-    async def invite(self, user: UserProfileResponse, email: str):
+    async def invite(
+        self,
+        user: UserProfileResponse,
+        email: Optional[str] = None,
+        athlete_id: Optional[str] = None,
+    ):
         self._require_role(user, "trainer")
-        normalized_email = email.strip().lower()
+        if (email is None) == (athlete_id is None):
+            raise HTTPException(status_code=422, detail="Indica un email o un atleta")
+        profile = None
+        if athlete_id is not None:
+            profile = await asyncio.to_thread(self.repository.get_profile, athlete_id)
+            if not profile or profile.get("role") != "athlete":
+                raise HTTPException(status_code=404, detail="Atleta no encontrado")
+            normalized_email = profile["email"].strip().lower()
+        else:
+            normalized_email = email.strip().lower()
         if normalized_email == user.email.lower():
             raise HTTPException(status_code=400, detail="No puedes invitarte a ti mismo")
 
-        profile = await asyncio.to_thread(self.repository.find_athlete_by_email, normalized_email)
+        if profile is None:
+            profile = await asyncio.to_thread(self.repository.find_athlete_by_email, normalized_email)
         if profile and profile.get("email", "").lower() == normalized_email and profile.get("role") != "athlete":
             raise HTTPException(status_code=404, detail="No hay un atleta disponible para ese correo")
         if profile and profile.get("email", "").lower() != normalized_email:
@@ -146,7 +137,9 @@ class TrainerService:
                 f"Abre este enlace de Supabase Auth para iniciar sesión o registrarte: {link}\n"
                 "El enlace vence en 7 días y solo puede utilizarse una vez.",
             )
+            logger.info("Invitation email accepted by the configured SMTP relay")
         except Exception as exc:
+            logger.exception("Could not deliver trainer invitation email")
             try:
                 await asyncio.to_thread(self.repository.cancel_invitation, self._hash_token(token))
             except Exception:
@@ -158,9 +151,17 @@ class TrainerService:
                 ) from exc
             raise HTTPException(
                 status_code=503,
-                detail="No se pudo enviar la invitación. Verifica la configuración SMTP.",
+                detail=(
+                    "No se pudo generar o enviar la invitación. Verifica la configuración "
+                    "de Supabase Auth y SMTP."
+                ),
             ) from exc
-        return {"message": "Invitación enviada. El destinatario debe verificar el correo e iniciar sesión."}
+        return {
+            "message": (
+                "El servidor de correo aceptó la invitación. El destinatario debe verificar "
+                "el correo e iniciar sesión; la entrega en bandeja de entrada puede demorar."
+            )
+        }
 
     async def accept_invitation(self, user: UserProfileResponse, token: str):
         self._require_role(user, "athlete")

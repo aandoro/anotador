@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -14,12 +16,16 @@ class TrainerAthletesScreen extends StatefulWidget {
 }
 
 class _TrainerAthletesScreenState extends State<TrainerAthletesScreen> {
-  final _emailController = TextEditingController();
+  final _searchController = TextEditingController();
+  Timer? _searchDebounce;
   List<Map<String, dynamic>> _relationships = [];
-  Map<String, dynamic>? _searchResult;
+  List<Map<String, dynamic>> _searchResults = [];
+  final List<Map<String, dynamic>> _selectedInvites = [];
   bool _loading = true;
   bool _searching = false;
+  bool _sendingInvites = false;
   String? _error;
+  int _searchGeneration = 0;
 
   ApiClient get _api => context.read<ApiClient>();
 
@@ -31,7 +37,8 @@ class _TrainerAthletesScreenState extends State<TrainerAthletesScreen> {
 
   @override
   void dispose() {
-    _emailController.dispose();
+    _searchDebounce?.cancel();
+    _searchController.dispose();
     super.dispose();
   }
 
@@ -53,42 +60,100 @@ class _TrainerAthletesScreenState extends State<TrainerAthletesScreen> {
     }
   }
 
-  Future<void> _search() async {
-    final email = _emailController.text.trim();
-    if (email.isEmpty) return;
+  void _onSearchChanged(String value) {
+    _searchDebounce?.cancel();
+    final query = value.trim();
+    final generation = ++_searchGeneration;
     setState(() {
-      _searching = true;
-      _searchResult = null;
+      _searching = query.length >= 3;
+      _searchResults = [];
       _error = null;
     });
-    try {
-      final uri = Uri.parse(ApiEndpoints.trainerSearch)
-          .replace(queryParameters: {'email': email});
-      final result = await _api.get(uri.toString()) as Map<String, dynamic>;
-      if (mounted) setState(() => _searchResult = result);
-    } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
-    } finally {
-      if (mounted) setState(() => _searching = false);
-    }
+    if (query.length < 3) return;
+
+    _searchDebounce = Timer(const Duration(milliseconds: 350), () async {
+      try {
+        final uri = Uri.parse(ApiEndpoints.trainerSearch)
+            .replace(queryParameters: {'q': query});
+        final response =
+            await _api.get(uri.toString()) as Map<String, dynamic>;
+        final results = (response['athletes'] as List<dynamic>)
+            .cast<Map<String, dynamic>>();
+        if (mounted && generation == _searchGeneration) {
+          setState(() => _searchResults = results);
+        }
+      } catch (error) {
+        if (mounted && generation == _searchGeneration) {
+          setState(() => _error = error.toString());
+        }
+      } finally {
+        if (mounted && generation == _searchGeneration) {
+          setState(() => _searching = false);
+        }
+      }
+    });
   }
 
-  Future<void> _invite() async {
+  bool _looksLikeEmail(String value) =>
+      RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(value.trim());
+
+  void _addInvite(Map<String, dynamic> invite) {
+    final key = invite['athlete_id'] ?? invite['email'];
+    if (_selectedInvites.any(
+      (item) => (item['athlete_id'] ?? item['email']) == key,
+    )) {
+      return;
+    }
+    setState(() => _selectedInvites.add(invite));
+  }
+
+  Future<void> _sendInvitations() async {
+    if (_selectedInvites.isEmpty || _sendingInvites) return;
+    setState(() => _sendingInvites = true);
+    var sentCount = 0;
+    String? relayMessage;
     try {
-      await _api.post(
-        ApiEndpoints.trainerInvitations,
-        body: {'email': _emailController.text.trim()},
-      );
-      if (!mounted) return;
-      setState(() => _searchResult = null);
-      _emailController.clear();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Enlace enviado. La relación se activará al verificar e iniciar sesión.')),
-      );
+      for (final invite in List<Map<String, dynamic>>.of(_selectedInvites)) {
+        final body = invite.containsKey('athlete_id')
+            ? {'athlete_id': invite['athlete_id']}
+            : {'email': invite['email']};
+        final response = await _api.post(
+          ApiEndpoints.trainerInvitations,
+          body: body,
+        ) as Map<String, dynamic>;
+        if (!mounted) return;
+        setState(() {
+          _selectedInvites.remove(invite);
+          _searchResults.removeWhere(
+            (athlete) => athlete['id'] == invite['athlete_id'],
+          );
+        });
+        relayMessage = response['message'] as String?;
+        sentCount++;
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              sentCount == 1
+                  ? relayMessage ?? 'El servidor de correo aceptó la invitación.'
+                  : 'El servidor de correo aceptó $sentCount invitaciones. '
+                      'La entrega puede demorar; revisa también spam.',
+            ),
+          ),
+        );
+      }
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString())));
+        final message = sentCount == 0
+            ? 'No se pudo enviar la invitación: $error'
+            : 'Se enviaron $sentCount invitaciones; las restantes fallaron: $error';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(message)),
+        );
       }
+    } finally {
+      if (mounted) setState(() => _sendingInvites = false);
     }
   }
 
@@ -120,29 +185,75 @@ class _TrainerAthletesScreenState extends State<TrainerAthletesScreen> {
                 children: [
                   if (widget.isTrainer)
                     TextField(
-                      controller: _emailController,
-                      keyboardType: TextInputType.emailAddress,
+                      controller: _searchController,
                       decoration: InputDecoration(
-                        labelText: 'Buscar por correo exacto',
-                        suffixIcon: IconButton(
-                          onPressed: _searching ? null : _search,
-                          icon: _searching
-                              ? const SizedBox(
+                        labelText: 'Buscar atletas por nombre o apellido',
+                        hintText: 'Escribe al menos 3 letras',
+                        prefixIcon: const Icon(Icons.search),
+                        suffixIcon: _searching
+                            ? const Padding(
+                                padding: EdgeInsets.all(12),
+                                child: SizedBox(
                                   width: 18,
                                   height: 18,
                                   child: CircularProgressIndicator(strokeWidth: 2),
-                                )
-                              : const Icon(Icons.search),
-                        ),
+                                ),
+                              )
+                            : null,
                       ),
-                      onSubmitted: (_) => _search(),
+                      onChanged: _onSearchChanged,
                     ),
+                  if (widget.isTrainer && _searchResults.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    ..._searchResults.map(_searchResultTile),
+                  ] else if (widget.isTrainer &&
+                      !_searching &&
+                      _searchResults.isEmpty &&
+                      _looksLikeEmail(_searchController.text)) ...[
+                    const SizedBox(height: 8),
+                    ListTile(
+                      title: Text(_searchController.text.trim()),
+                      trailing: IconButton(
+                        tooltip: 'Agregar email',
+                        onPressed: () => _addInvite({
+                          'email': _searchController.text.trim(),
+                        }),
+                        icon: const Icon(Icons.add_circle_outline),
+                      ),
+                      onTap: () => _addInvite({
+                        'email': _searchController.text.trim(),
+                      }),
+                    ),
+                  ],
+                  if (widget.isTrainer && _selectedInvites.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      'Destinatarios seleccionados',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    ..._selectedInvites.map(_selectedInviteTile),
+                    const SizedBox(height: 8),
+                    FilledButton.icon(
+                      onPressed: _sendingInvites ? null : _sendInvitations,
+                      icon: _sendingInvites
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.email_outlined),
+                      label: Text(
+                        _sendingInvites ? 'Enviando...' : 'Enviar invitaciones',
+                      ),
+                    ),
+                  ],
                   if (_error != null) ...[
                     const SizedBox(height: 8),
-                    Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                    Text(
+                      _error!,
+                      style: TextStyle(color: Theme.of(context).colorScheme.error),
+                    ),
                   ],
-                  if (_searchResult != null) _searchCandidate(),
-                  const SizedBox(height: 16),
                   if (_relationships.isEmpty)
                     const Padding(
                       padding: EdgeInsets.symmetric(vertical: 24),
@@ -155,49 +266,33 @@ class _TrainerAthletesScreenState extends State<TrainerAthletesScreen> {
     );
   }
 
-  Widget _searchCandidate() {
-    final result = _searchResult!;
-    if (!widget.isTrainer) return const SizedBox.shrink();
-    if (!result['registered']) {
-      if (result['pending_invitation'] == true) {
-        return const Card(
-          child: ListTile(
-            title: Text('Ya hay una invitación pendiente para ese correo.'),
-          ),
-        );
-      }
-      if (!result['eligible']) {
-        return const Card(
-          child: ListTile(title: Text('No hay un atleta disponible para ese correo.')),
-        );
-      }
-      return Card(
-        child: ListTile(
-          title: const Text('No encontramos una cuenta'),
-          subtitle: const Text('Puedes enviar un enlace para registrarse o iniciar sesión.'),
-          trailing: IconButton(
-            tooltip: 'Enviar enlace',
-            onPressed: _invite,
-            icon: const Icon(Icons.mail_outline),
-          ),
-        ),
-      );
-    }
-    if (!result['eligible']) {
-      return const Card(
-        child: ListTile(title: Text('No hay un atleta disponible para ese correo.')),
-      );
-    }
-    final athlete = result['athlete'] as Map<String, dynamic>;
-    return Card(
-      child: ListTile(
-        title: Text('${athlete['first_name']} ${athlete['last_name']}'),
-        subtitle: const Text('Atleta disponible'),
-        trailing: IconButton(
-          tooltip: 'Enviar invitación',
-          onPressed: _invite,
-          icon: const Icon(Icons.mail_outline),
-        ),
+  Widget _searchResultTile(Map<String, dynamic> athlete) {
+    final selected = _selectedInvites.any(
+      (item) => item['athlete_id'] == athlete['id'],
+    );
+    return ListTile(
+      leading: const CircleAvatar(child: Icon(Icons.person_outline)),
+      title: Text('${athlete['first_name']} ${athlete['last_name']}'),
+      trailing: Icon(selected ? Icons.check_circle : Icons.add_circle_outline),
+      onTap: selected
+          ? null
+          : () => _addInvite({'athlete_id': athlete['id'], ...athlete}),
+    );
+  }
+
+  Widget _selectedInviteTile(Map<String, dynamic> invite) {
+    final name = invite['first_name'] == null
+        ? invite['email'] as String
+        : '${invite['first_name']} ${invite['last_name']}';
+    return ListTile(
+      dense: true,
+      title: Text(name),
+      trailing: IconButton(
+        tooltip: 'Quitar destinatario',
+        onPressed: _sendingInvites
+            ? null
+            : () => setState(() => _selectedInvites.remove(invite)),
+        icon: const Icon(Icons.close),
       ),
     );
   }

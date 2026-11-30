@@ -86,7 +86,7 @@ CREATE TABLE public.trainer_unlink_requests (
 ALTER TABLE public.trainer_unlink_requests ENABLE ROW LEVEL SECURITY;
 ```
 
-El entrenador podrá buscar una cuenta por email exacto. La búsqueda devuelve el nombre y datos mínimos para identificarla, pero solo si tiene rol `athlete` y todavía no está relacionada con otro entrenador. No se muestran emails coincidentes que no sean atletas, que ya tengan entrenador o que tengan una invitación pendiente. Si no hay una cuenta para el email, la interfaz permite enviar una invitación de registro, sin inventar ni mostrar un nombre. La invitación debe dirigirse al email indicado:
+El entrenador podrá buscar atletas por nombre o apellido desde tres caracteres. La búsqueda devuelve únicamente los datos mínimos de atletas disponibles, sin exponer su email. Al seleccionar un resultado queda en una lista de destinatarios y el entrenador puede enviar las invitaciones desde un botón debajo de la lista. Si no hay coincidencias y el texto es un email válido, la interfaz permite agregar solo esa dirección para enviar una invitación de registro:
 
 - email
 - entrenador que invita
@@ -121,7 +121,7 @@ El atleta o su entrenador puede iniciar la desvinculación desde la app. La otra
 
 4. **Manejo de roles**
    - Crear endpoints administrados para listar usuarios y cambiar rol.
-   - Crear un endpoint protegido de búsqueda exacta por email para entrenadores. Debe devolver solo atletas disponibles (sin entrenador ni invitación pendiente), con datos mínimos como nombre para mostrar.
+   - Crear un endpoint protegido de búsqueda por nombre/apellido para entrenadores, con mínimo tres caracteres y resultados limitados a atletas disponibles (sin entrenador ni invitación pendiente).
    - Si el email no tiene perfil, permitir crear una invitación de registro sin perfil de atleta asociado todavía.
    - Crear un endpoint para que el entrenador seleccione un resultado y envíe la invitación por Supabase Auth. El enlace debe soportar login de una cuenta existente y registro de una cuenta nueva.
    - Al volver del enlace, consumir la invitación usando su token exacto y crear la relación automáticamente solo si la sesión está autenticada y el email verificado coincide; no aceptar invitaciones solo por email.
@@ -170,7 +170,7 @@ El atleta o su entrenador puede iniciar la desvinculación desde la app. La otra
 
 4. **Gestión de atletas del entrenador**
    - Agregar una pantalla visible para el entrenador con la lista de los atletas que aceptaron su invitación.
-   - Agregar un buscador por email para encontrar cuentas atleta disponibles. Al coincidir, mostrar nombre y datos básicos para identificarla; no mostrar atletas que ya tengan entrenador.
+   - Agregar un buscador con debounce por nombre/apellido desde tres caracteres. Mostrar los atletas disponibles para seleccionarlos; sin coincidencias, permitir agregar solo un email válido.
    - Si el email no corresponde a una cuenta, permitir enviar el enlace de Supabase Auth a ese email; el invitado completa el registro y queda relacionado al autenticarse desde el enlace con su token exacto.
    - La búsqueda solo permite encontrar candidatos: no da acceso a sus perfiles ni a sus PRs. La relación aparece después de completar la autenticación/verificación del enlace.
    - Desde esa lista, permitir abrir el detalle de un atleta con la información de perfil disponible y su progreso/PRs.
@@ -199,7 +199,7 @@ Crear un script/migración idempotente nuevo en `backend/supabase/` con, como m�
 8. Guardar historial de desvinculación (quién y cuándo; motivo opcional) y soportar una relación futura con otro entrenador.
 9. Crear `trainer_unlink_requests` con token de un solo uso, destinatario, expiración y estado para confirmar desvinculaciones.
 
-Para invitaciones y confirmaciones, configurar SMTP/plantillas de Supabase Auth y URLs de retorno web/móvil. Los enlaces deben abrir la app, comprobar la sesión/email, y llamar al backend para consumir la invitación o solicitud de desvinculación de forma idempotente. Para las notificaciones de desvinculación, el backend debe enviar el correo a través del SMTP configurado (sin exponer credenciales al cliente).
+Para invitaciones y confirmaciones, configurar el SMTP del backend y las URLs de retorno web/móvil permitidas en Supabase Auth. `generate_link` crea la URL de acción pero no manda el correo; el backend la entrega a través de su propio SMTP. Los enlaces deben abrir la app, comprobar la sesión/email y llamar al backend para consumir la invitación o solicitud de desvinculación de forma idempotente. Para las notificaciones de desvinculación, el backend envía el correo por SMTP (sin exponer credenciales al cliente).
 
 Secuencia segura:
 
@@ -243,7 +243,7 @@ El repositorio no tiene hoy un sistema de migraciones versionadas: `backend/supa
 - El atleta y el entrenador pueden iniciar una desvinculación desde la app.
 - La otra parte confirma la desvinculación desde un enlace de email; admin puede terminarla de inmediato.
 - Ambas partes reciben email cuando termina la relación.
-- El buscador por email muestra el nombre de atletas sin entrenador y no devuelve atletas que ya estén relacionados.
+- El buscador por nombre/apellido muestra atletas disponibles sin exponer su email ni devolver atletas que ya estén relacionados.
 - Encontrar un atleta no permite abrir su perfil ni consultar sus datos antes de completar la autenticación/verificación del enlace.
 - El entrenador puede abrir el detalle de un atleta relacionado y ver la información disponible.
 - El botón de rutinas está deshabilitado y marcado “Próximamente”.
@@ -278,7 +278,7 @@ El repositorio no tiene hoy un sistema de migraciones versionadas: `backend/supa
 - [ ] Las cuentas antiguas se migran sin perder acceso ni datos.
 - [ ] Un atleta solo accede a su perfil y récords.
 - [ ] Un entrenador accede únicamente a sus atletas asignados.
-- [ ] Un entrenador puede buscar por email atletas disponibles, ver su nombre e invitarlos; los que ya tengan entrenador no aparecen.
+- [ ] Un entrenador puede buscar por nombre/apellido desde tres caracteres, seleccionar atletas disponibles en una lista y enviarles invitaciones.
 - [ ] Si el email no tiene cuenta, el enlace de Supabase Auth permite registrarse y asociarse automáticamente tras verificar el email.
 - [ ] Encontrar un atleta no concede acceso a sus datos; la relación solo se crea después de la autenticación/verificación del enlace.
 - [ ] El entrenador puede consultar la lista y el detalle de sus atletas relacionados.
@@ -296,7 +296,7 @@ Decisiones ya definidas:
 
 - Mantener como `trainer` la cuenta `kbeandoro@gmail.com`; migrar las demás cuentas antiguas según se confirme que no son entrenadores reales.
 - Buscar cuentas existentes por email y permitir también invitar emails sin cuenta; si no existe perfil, no se muestra nombre hasta el registro.
-- Usar Supabase Auth para el enlace de invitación/login y la configuración SMTP/plantilla de Supabase.
+- Usar Supabase Auth para generar enlaces de invitación/login y el SMTP del backend para entregarlos.
 - El entrenador solo consulta PRs; no los edita.
 - No agregar pantalla de administración de entrenadores en esta entrega.
 - Mostrar datos básicos, sin email del atleta.
@@ -310,7 +310,7 @@ Decisiones ya definidas:
 | Área | Cambio necesario |
 |---|---|
 | Backend auth/users | Añadir rol `athlete`, fijar registro público a atleta y mantener login/refresh por perfil persistido. |
-| Backend de entrenadores | Añadir búsqueda por email, envío/aceptación de invitaciones, lista, detalle y verificación de pertenencia en servicios/repositorios. |
+| Backend de entrenadores | Añadir búsqueda por nombre/apellido, envío/aceptación de invitaciones, lista, detalle y verificación de pertenencia en servicios/repositorios. |
 | Backend records | Añadir lectura de PRs de un atleta solo para su entrenador; las operaciones de escritura siguen siendo del atleta. |
 | Flutter navegación | Actualizar `AppShell` para mostrar destinos por rol. |
 | Flutter entrenador | Crear lista, buscador, envío/aceptación y detalle de atletas; rutinas como placeholder sin lógica ni persistencia. |
