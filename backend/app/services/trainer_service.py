@@ -3,6 +3,7 @@ import hashlib
 import logging
 import secrets
 from datetime import datetime, timedelta, timezone
+from typing import Optional
 from urllib.parse import urlencode, urlsplit, urlunsplit, parse_qsl
 
 from fastapi import HTTPException
