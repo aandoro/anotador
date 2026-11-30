@@ -25,6 +25,7 @@ abstract class AuthRemoteDataSource {
     required String token,
     required String newPassword,
   });
+  Future<String> updatePassword(String newPassword);
 }
 
 class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
@@ -124,5 +125,15 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
     );
     final map = response as Map<String, dynamic>;
     return (map['message'] as String?) ?? 'Contraseña restablecida con éxito';
+  }
+
+  @override
+  Future<String> updatePassword(String newPassword) async {
+    final response = await apiClient.put(
+      ApiEndpoints.updatePassword,
+      body: {'password': newPassword},
+    );
+    final map = response as Map<String, dynamic>;
+    return (map['message'] as String?) ?? 'Contraseña actualizada con éxito';
   }
 }

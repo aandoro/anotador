@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../providers/auth_provider.dart';
-import 'reset_password_screen.dart';
 
 class ForgotPasswordScreen extends StatefulWidget {
   const ForgotPasswordScreen({super.key});
@@ -14,7 +13,6 @@ class ForgotPasswordScreen extends StatefulWidget {
 class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
-  bool _requestSent = false;
 
   @override
   void dispose() {
@@ -31,13 +29,10 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     if (!mounted) return;
 
     if (success) {
-      setState(() {
-        _requestSent = true;
-      });
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'Si el correo está registrado, recibirás un enlace o código de recuperación.',
+            'Si el correo está registrado, recibirás un enlace de recuperación.',
           ),
           backgroundColor: AppColors.success,
         ),
@@ -90,7 +85,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                       ),
                       const SizedBox(height: 8),
                       const Text(
-                        'Ingresa tu correo electrónico registrado y te enviaremos un código para restablecerla.',
+                        'Ingresa tu correo registrado y te enviaremos un enlace seguro para crear una nueva contraseña.',
                         textAlign: TextAlign.center,
                         style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
                       ),
@@ -141,28 +136,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                               ),
                       ),
                       const SizedBox(height: 16),
-
-                      if (_requestSent) ...[
-                        OutlinedButton.icon(
-                          onPressed: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => const ResetPasswordScreen(),
-                              ),
-                            );
-                          },
-                          icon: const Icon(Icons.key),
-                          label: const Text('Ya tengo mi código de verificación'),
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                      ],
 
                       TextButton(
                         onPressed: () {

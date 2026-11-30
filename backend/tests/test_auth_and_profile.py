@@ -1,3 +1,4 @@
+import asyncio
 import pytest
 import jwt
 import time
@@ -7,6 +8,9 @@ from app.main import app
 from app.core.config import settings
 from app.schemas.user import UserProfileResponse
 from app.core.security import get_current_user, verify_supabase_jwt
+from app.services import auth_service as auth_service_module
+from app.services.auth_service import AuthService
+from app.services.user_service import get_user_service
 
 client = TestClient(app)
 
@@ -113,6 +117,69 @@ def test_forgot_password_anti_enumeration():
         assert "restablecer tu contraseña" in data["message"]
     finally:
         settings.USE_MOCK_AUTH = original_mock_setting
+
+
+def test_forgot_password_generates_and_sends_frontend_recovery_link(monkeypatch):
+    class FakeAuthRepository:
+        def __init__(self):
+            self.arguments = None
+
+        def generate_email_action_link(self, email, link_type, redirect_to):
+            self.arguments = (email, link_type, redirect_to)
+            return "https://supabase.example/verify?token=secret"
+
+    auth_repo = FakeAuthRepository()
+    emails = []
+    monkeypatch.setattr(settings, "USE_MOCK_AUTH", False)
+    monkeypatch.setattr(
+        settings,
+        "FRONTEND_RESET_PASSWORD_URL",
+        "https://anotador-swart.vercel.app/reset-password",
+    )
+    monkeypatch.setattr(
+        auth_service_module,
+        "send_action_email",
+        lambda *args: emails.append(args),
+    )
+    service = AuthService(auth_repo=auth_repo, user_repo=object())
+
+    response = asyncio.run(service.forgot_password("athlete@example.test"))
+
+    assert auth_repo.arguments == (
+        "athlete@example.test",
+        "recovery",
+        "https://anotador-swart.vercel.app/reset-password",
+    )
+    assert emails[0][0] == "athlete@example.test"
+    assert emails[0][3] == "https://supabase.example/verify?token=secret"
+    assert emails[0][4] == "Elegir nueva contraseña"
+    assert "restablecer tu contraseña" in response.message
+
+
+def test_update_password_endpoint_requires_authentication_and_uses_current_user():
+    unauthenticated = client.put(
+        "/api/v1/users/me/password",
+        json={"password": "a-secure-password"},
+    )
+    assert unauthenticated.status_code in (401, 403)
+
+    calls = []
+
+    class FakeUserService:
+        async def update_password(self, user_id, payload):
+            calls.append((user_id, payload.password))
+
+    app.dependency_overrides[get_current_user] = lambda: MOCK_USER
+    app.dependency_overrides[get_user_service] = lambda: FakeUserService()
+    try:
+        response = client.put(
+            "/api/v1/users/me/password",
+            json={"password": "a-secure-password"},
+        )
+        assert response.status_code == 200
+        assert calls == [(MOCK_USER.id, "a-secure-password")]
+    finally:
+        app.dependency_overrides.clear()
 
 
 def test_reset_password_mock_and_validation():

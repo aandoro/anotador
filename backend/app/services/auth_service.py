@@ -12,6 +12,7 @@ from app.schemas.auth import (
     MessageResponse,
 )
 from app.schemas.user import UserProfileResponse
+from app.utils.email_sender import send_action_email
 
 logger = logging.getLogger(__name__)
 
@@ -234,16 +235,31 @@ class AuthService:
         para mitigar enumeración de cuentas.
         """
         generic_msg = (
-            "Si el correo está registrado, recibirás un enlace o código "
+            "Si el correo está registrado, recibirás un enlace "
             "para restablecer tu contraseña."
         )
         if settings.USE_MOCK_AUTH:
             return MessageResponse(message=generic_msg)
 
         try:
-            self.auth_repo.reset_password_for_email(email)
+            if not settings.FRONTEND_RESET_PASSWORD_URL:
+                raise RuntimeError("FRONTEND_RESET_PASSWORD_URL no está configurado")
+            action_link = self.auth_repo.generate_email_action_link(
+                email,
+                "recovery",
+                settings.FRONTEND_RESET_PASSWORD_URL,
+            )
+            send_action_email(
+                email,
+                "Restablece tu contraseña de Mio",
+                "Recibimos una solicitud para cambiar la contraseña de tu cuenta. "
+                "Usa el botón para elegir una nueva contraseña. Si no solicitaste "
+                "este cambio, ignora el correo.",
+                action_link,
+                "Elegir nueva contraseña",
+            )
         except Exception:
-            pass
+            logger.exception("Could not send password recovery email")
 
         return MessageResponse(message=generic_msg)
 

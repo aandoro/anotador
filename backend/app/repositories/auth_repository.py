@@ -43,9 +43,12 @@ class AuthRepository:
         """Renueva la sesión activa utilizando el refresh token en Supabase Auth."""
         return self.client.auth.refresh_session(refresh_token)
 
-    def reset_password_for_email(self, email: str):
+    def reset_password_for_email(self, email: str, redirect_to: str):
         """Envía correo de recuperación de contraseña."""
-        return self.client.auth.reset_password_for_email(email)
+        return self.client.auth.reset_password_for_email(
+            email,
+            {"redirect_to": redirect_to},
+        )
 
     def verify_otp(self, token: str, otp_type: str = "recovery"):
         """Verifica token OTP de recuperación o confirmación."""
@@ -84,6 +87,15 @@ class AuthRepository:
 
         admin_client = supabase_admin_client or get_supabase_admin_client()
         return admin_client.auth.admin.get_user_by_id(user_id)
+
+    def update_user_password(self, user_id: str, password: str) -> None:
+        from app.core.supabase import get_supabase_admin_client, supabase_admin_client
+
+        admin_client = supabase_admin_client or get_supabase_admin_client()
+        admin_client.auth.admin.update_user_by_id(
+            user_id,
+            {"password": password},
+        )
 
 # Instancia por defecto / singleton para inyección de dependencias
 auth_repository = AuthRepository()

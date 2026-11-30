@@ -38,12 +38,33 @@ def test_sends_mail_using_resend_http_api(monkeypatch):
     url, request = calls[0]
     assert url == "https://api.resend.com/emails"
     assert request["headers"]["Authorization"] == "Bearer re_test_secret"
-    assert request["json"] == {
-        "from": "Mio <noreply@example.test>",
-        "to": ["athlete@example.test"],
-        "subject": "Invitation",
-        "text": "Click the link",
-    }
+    assert request["json"]["from"] == "Mio <noreply@example.test>"
+    assert request["json"]["to"] == ["athlete@example.test"]
+    assert request["json"]["subject"] == "Invitation"
+    assert request["json"]["text"] == "Click the link"
+    assert "<!doctype html>" in request["json"]["html"]
+    assert "Click the link" in request["json"]["html"]
+
+
+def test_action_email_escapes_cta_url_and_includes_plain_text_link(monkeypatch):
+    configure_resend(monkeypatch)
+    calls = []
+    monkeypatch.setattr(
+        email_sender.httpx,
+        "post",
+        lambda url, **kwargs: calls.append((url, kwargs)) or FakeResponse(200),
+    )
+    email_sender.send_action_email(
+        "athlete@example.test",
+        "Invitation",
+        "Accept your invitation",
+        "https://app.example.test/auth?token=a&other=b",
+        "Accept invitation",
+    )
+
+    payload = calls[0][1]["json"]
+    assert 'href="https://app.example.test/auth?token=a&amp;other=b"' in payload["html"]
+    assert "Accept invitation: https://app.example.test/auth?token=a&other=b" in payload["text"]
 
 
 def test_missing_resend_configuration_fails_loudly(monkeypatch):

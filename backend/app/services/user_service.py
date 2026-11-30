@@ -1,12 +1,21 @@
+import asyncio
+import logging
 from datetime import datetime, timezone
 from typing import Optional
 from fastapi import HTTPException, status
+from app.repositories.auth_repository import AuthRepository, get_auth_repository
 from app.repositories.user_repository import UserRepository, get_user_repository
-from app.schemas.user import UserProfileResponse, UserProfileUpdateRequest
+from app.schemas.user import (
+    UserPasswordUpdateRequest,
+    UserProfileResponse,
+    UserProfileUpdateRequest,
+)
 from app.utils.file_utils import (
     resolve_and_validate_image_mime,
     generate_storage_file_path,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class UserService:
@@ -15,8 +24,31 @@ class UserService:
     perfiles de usuario y gestión de avatares.
     """
 
-    def __init__(self, user_repo: UserRepository = None):
+    def __init__(
+        self,
+        user_repo: UserRepository = None,
+        auth_repo: AuthRepository = None,
+    ):
         self.user_repo = user_repo or get_user_repository()
+        self.auth_repo = auth_repo or get_auth_repository()
+
+    async def update_password(
+        self,
+        user_id: str,
+        payload: UserPasswordUpdateRequest,
+    ) -> None:
+        try:
+            await asyncio.to_thread(
+                self.auth_repo.update_user_password,
+                user_id,
+                payload.password,
+            )
+        except Exception as exc:
+            logger.exception("Could not update authenticated user's password")
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="No se pudo actualizar la contraseña",
+            ) from exc
 
     async def get_profile(self, user_id: str) -> UserProfileResponse:
         """Recupera el perfil de un usuario."""

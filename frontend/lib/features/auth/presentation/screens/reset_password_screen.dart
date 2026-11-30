@@ -2,11 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../providers/auth_provider.dart';
+import 'login_screen.dart';
 
 class ResetPasswordScreen extends StatefulWidget {
   final String? initialToken;
+  final bool sessionRecovery;
 
-  const ResetPasswordScreen({super.key, this.initialToken});
+  const ResetPasswordScreen({
+    super.key,
+    this.initialToken,
+    this.sessionRecovery = false,
+  });
 
   @override
   State<ResetPasswordScreen> createState() => _ResetPasswordScreenState();
@@ -39,10 +45,12 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
     if (!_formKey.currentState!.validate()) return;
 
     final authProvider = context.read<AuthProvider>();
-    final success = await authProvider.resetPassword(
-      _tokenController.text,
-      _passwordController.text,
-    );
+    final success = widget.sessionRecovery
+        ? await authProvider.updatePassword(_passwordController.text)
+        : await authProvider.resetPassword(
+            _tokenController.text,
+            _passwordController.text,
+          );
 
     if (!mounted) return;
 
@@ -54,7 +62,16 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
         ),
       );
       // Regresar hasta la pantalla de inicio de sesión
-      Navigator.of(context).popUntil((route) => route.isFirst);
+      if (widget.sessionRecovery) {
+        await authProvider.logout();
+        if (!mounted) return;
+        Navigator.of(context).pushAndRemoveUntil(
+          MaterialPageRoute(builder: (_) => const LoginScreen()),
+          (_) => false,
+        );
+      } else {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      }
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -102,29 +119,32 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
                         ),
                       ),
                       const SizedBox(height: 8),
-                      const Text(
-                        'Ingresa el código que recibiste por correo y define tu nueva clave.',
+                      Text(
+                        widget.sessionRecovery
+                            ? 'Define una contraseña nueva para tu cuenta.'
+                            : 'Ingresa el código que recibiste por correo y define tu nueva clave.',
                         textAlign: TextAlign.center,
                         style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
                       ),
                       const SizedBox(height: 24),
 
-                      TextFormField(
-                        controller: _tokenController,
-                        decoration: const InputDecoration(
-                          labelText: 'Código / Token de Verificación',
-                          prefixIcon: Icon(Icons.pin_outlined),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.all(Radius.circular(12)),
+                      if (!widget.sessionRecovery)
+                        TextFormField(
+                          controller: _tokenController,
+                          decoration: const InputDecoration(
+                            labelText: 'Código / Token de Verificación',
+                            prefixIcon: Icon(Icons.pin_outlined),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.all(Radius.circular(12)),
+                            ),
                           ),
+                          validator: (value) {
+                            if (value == null || value.trim().isEmpty) {
+                              return 'Ingresa el código recibido';
+                            }
+                            return null;
+                          },
                         ),
-                        validator: (value) {
-                          if (value == null || value.trim().isEmpty) {
-                            return 'Ingresa el código recibido';
-                          }
-                          return null;
-                        },
-                      ),
                       const SizedBox(height: 16),
 
                       TextFormField(

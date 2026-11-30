@@ -6,7 +6,9 @@ import 'features/auth/data/datasources/auth_local_datasource.dart';
 import 'features/auth/data/datasources/auth_remote_datasource.dart';
 import 'features/auth/data/repositories/auth_repository.dart';
 import 'features/auth/presentation/providers/auth_provider.dart';
+import 'features/auth/presentation/screens/complete_invite_screen.dart';
 import 'features/auth/presentation/screens/login_screen.dart';
+import 'features/auth/presentation/screens/reset_password_screen.dart';
 import 'features/records/data/datasources/exercise_remote_datasource.dart';
 import 'features/records/data/datasources/personal_record_remote_datasource.dart';
 import 'features/records/presentation/providers/records_provider.dart';
@@ -74,6 +76,8 @@ class AuthWrapper extends StatefulWidget {
 }
 
 class _AuthWrapperState extends State<AuthWrapper> {
+  bool _inviteSetupComplete = false;
+
   @override
   void initState() {
     super.initState();
@@ -87,7 +91,17 @@ class _AuthWrapperState extends State<AuthWrapper> {
 
   @override
   Widget build(BuildContext context) {
-    final status = context.watch<AuthProvider>().status;
+    final auth = context.watch<AuthProvider>();
+    final status = auth.status;
+    final uri = Uri.base;
+    final fragment = uri.fragment.isEmpty
+        ? <String, String>{}
+        : Uri.splitQueryString(uri.fragment);
+    final recoveryFlow = uri.path.endsWith('/reset-password') ||
+        uri.queryParameters['auth_flow'] == 'recovery' ||
+        fragment['type'] == 'recovery';
+    final newInviteFlow = uri.queryParameters['relationship_flow'] == 'invite' &&
+        fragment['type'] == 'invite';
 
     if (status == AuthStatus.initial || status == AuthStatus.authenticating) {
       return const Scaffold(
@@ -105,6 +119,14 @@ class _AuthWrapperState extends State<AuthWrapper> {
     }
 
     if (status == AuthStatus.authenticated) {
+      if (recoveryFlow) {
+        return const ResetPasswordScreen(sessionRecovery: true);
+      }
+      if (newInviteFlow && !_inviteSetupComplete) {
+        return CompleteInviteScreen(
+          onCompleted: () => setState(() => _inviteSetupComplete = true),
+        );
+      }
       return const AppShell();
     }
 

@@ -3,11 +3,23 @@ from app.core.security import get_current_user, require_admin_user
 from app.services.user_service import UserService, get_user_service
 from app.schemas.user import (
     UserProfileResponse,
+    UserPasswordUpdateRequest,
     UserProfileUpdateRequest,
     UserRoleUpdateRequest,
 )
+from app.schemas.auth import MessageResponse
 
 router = APIRouter()
+
+
+@router.put("/me/password", response_model=MessageResponse)
+async def update_my_password(
+    payload: UserPasswordUpdateRequest,
+    current_user: UserProfileResponse = Depends(get_current_user),
+    service: UserService = Depends(get_user_service),
+):
+    await service.update_password(current_user.id, payload)
+    return MessageResponse(message="Contraseña actualizada correctamente.")
 
 
 @router.get("/admin", response_model=list[UserProfileResponse])

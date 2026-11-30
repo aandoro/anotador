@@ -229,8 +229,7 @@ def make_service(monkeypatch, repo=None):
     )
 
 
-def action_token(body):
-    link = next(word for word in body.split() if word.startswith("https://app.example/"))
+def action_token(link):
     return parse_qs(link.split("?", 1)[1])["relationship_token"][0]
 
 
@@ -284,8 +283,8 @@ def test_invitation_token_is_hashed_and_acceptance_requires_verified_exact_email
         asyncio.run(service.accept_invitation(user("athlete", "athlete@example.com", "athlete-1", False), "x" * 64))
     assert exc.value.status_code == 403
 
-    raw_token = action_token(emails[0][2])
-    assert "relationship_flow=invite" in emails[0][2]
+    raw_token = action_token(emails[0][3])
+    assert "relationship_flow=invite" in emails[0][3]
     assert service._hash_token(raw_token) == token_hash
 
     with pytest.raises(HTTPException) as exc:
@@ -346,7 +345,7 @@ def test_unlink_requires_other_party_and_admin_override_is_immediate(monkeypatch
     )
     asyncio.run(service.request_unlink(user(), "rel-1"))
     assert service.repository.relationship["status"] == "active"
-    request_token = action_token(emails[0][2])
+    request_token = action_token(emails[0][3])
     with pytest.raises(HTTPException):
         asyncio.run(service.confirm_unlink(user(), "x" * 64))
 
@@ -375,7 +374,7 @@ def test_relationship_and_mail_flows_are_versioned_and_configurable():
     assert "FOR UPDATE" in migration
     sender_source = (Path(__file__).parents[1] / "app/utils/email_sender.py").read_text()
     assert "RESEND_API_KEY" in sender_source
-    assert "FRONTEND_AUTH_CALLBACK_URL" in sender_source
+    assert "<!doctype html>" in sender_source
 
 
 def test_mock_auth_preserves_each_supported_role_on_refresh(monkeypatch):

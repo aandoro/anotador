@@ -196,4 +196,8 @@ class AuthRepository {
       newPassword: newPassword,
     );
   }
+
+  Future<String> updatePassword(String newPassword) {
+    return remoteDataSource.updatePassword(newPassword);
+  }
 }

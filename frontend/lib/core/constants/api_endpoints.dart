@@ -27,6 +27,7 @@ class ApiEndpoints {
   static String get forgotPassword => '$baseUrl$apiV1Prefix/auth/forgot-password';
   static String get resetPassword => '$baseUrl$apiV1Prefix/auth/reset-password';
   static String get me => '$baseUrl$apiV1Prefix/users/me';
+  static String get updatePassword => '$baseUrl$apiV1Prefix/users/me/password';
   static String get avatar => '$baseUrl$apiV1Prefix/users/me/avatar';
   static String get exercises => '$baseUrl$apiV1Prefix/exercises';
   static String get records => '$baseUrl$apiV1Prefix/records';

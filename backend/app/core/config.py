@@ -73,6 +73,7 @@ class Settings(BaseSettings):
     RESEND_API_KEY: str = ""
     RESEND_FROM_EMAIL: str = ""
     FRONTEND_AUTH_CALLBACK_URL: str = ""
+    FRONTEND_RESET_PASSWORD_URL: str = ""
 
     # Mock Auth for local development when Supabase is paused or unavailable
     USE_MOCK_AUTH: bool = False

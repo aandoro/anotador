@@ -180,4 +180,22 @@ class AuthProvider extends ChangeNotifier {
       return false;
     }
   }
+
+  Future<bool> updatePassword(String newPassword) async {
+    _isActionLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      await _repository.updatePassword(newPassword);
+      _isActionLoading = false;
+      notifyListeners();
+      return true;
+    } catch (e) {
+      _errorMessage = e.toString().replaceAll('Exception: ', '');
+      _isActionLoading = false;
+      notifyListeners();
+      return false;
+    }
+  }
 }

@@ -33,3 +33,9 @@ class UserRoleUpdateRequest(BaseModel):
     role: Literal["admin", "trainer", "athlete"]
 
     model_config = ConfigDict(extra="forbid")
+
+
+class UserPasswordUpdateRequest(BaseModel):
+    password: str = Field(..., min_length=8, max_length=128)
+
+    model_config = ConfigDict(extra="forbid")

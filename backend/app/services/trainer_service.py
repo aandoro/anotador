@@ -134,9 +134,18 @@ class TrainerService:
                 send_action_email,
                 normalized_email,
                 "Invitación para vincular tu cuenta de atleta",
-                f"{user.first_name} {user.last_name} te invita a vincular tu cuenta en Mio. "
-                f"Abre este enlace de Supabase Auth para iniciar sesión o registrarte: {link}\n"
-                "El enlace vence en 7 días y solo puede utilizarse una vez.",
+                (
+                    f"{user.first_name} {user.last_name} te invita a vincular tu cuenta "
+                    "de atleta en Mio. Completa tu cuenta desde el botón para aceptar "
+                    "la invitación."
+                    if not profile
+                    else f"{user.first_name} {user.last_name} te invita a vincular "
+                    "tu cuenta de atleta en Mio. Inicia sesión desde el botón para "
+                    "aceptar la invitación."
+                )
+                + "\nEste enlace es personal y solo puede utilizarse una vez.",
+                link,
+                "Completar mi cuenta" if not profile else "Aceptar invitación",
             )
             logger.info("Resend accepted trainer invitation email")
         except Exception as exc:
@@ -159,8 +168,7 @@ class TrainerService:
             ) from exc
         return {
             "message": (
-                "Resend aceptó la invitación. El destinatario debe verificar "
-                "el correo e iniciar sesión; la entrega en bandeja de entrada puede demorar."
+                "Resend aceptó la invitación. La entrega en bandeja de entrada puede demorar."
             )
         }
 
@@ -265,8 +273,10 @@ class TrainerService:
                 recipient["email"],
                 "Confirma la desvinculación de tu relación de entrenamiento",
                 f"{user.first_name} {user.last_name} solicitó finalizar la relación. "
-                f"Autentícate y confirma aquí: {auth_link}\n"
-                "La relación permanece activa hasta que confirmes. El enlace vence en 48 horas.",
+                "La relación seguirá activa hasta que confirmes desde este enlace. "
+                "El enlace vence en 48 horas.",
+                auth_link,
+                "Confirmar desvinculación",
             )
         except Exception as exc:
             try:
