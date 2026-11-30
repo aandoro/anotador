@@ -63,14 +63,13 @@ Detalle completo: [`docs/despliegue_cloud_y_pwa.md`](../docs/despliegue_cloud_y_
 Antes de habilitar invitaciones, respalda `public.profiles` y ejecuta manualmente
 [`supabase/schema_trainer_athletes.sql`](supabase/schema_trainer_athletes.sql) en el
 SQL Editor de Supabase. Configura `FRONTEND_AUTH_CALLBACK_URL` y las variables
-`SMTP_*` del `.env.example` en el backend. Supabase Auth `generate_link` solo
-genera el enlace: el backend lo entrega usando este SMTP, independiente del
-mailer configurado en el dashboard de Supabase. Agrega el callback web a las
-URLs permitidas de redirect de Supabase Auth. El rol
+`RESEND_API_KEY` y `RESEND_FROM_EMAIL` del `.env.example` en el backend.
+Supabase Auth `generate_link` solo genera el enlace: el backend lo entrega
+usando la API HTTPS de Resend, independientemente del mailer de Supabase. El
+dominio del remitente debe estar verificado en Resend. Agrega el callback web a
+las URLs permitidas de redirect de Supabase Auth. El rol
 `trainer` se provisiona solo por administración/backend, nunca desde registro
 público. Los enlaces requieren el callback web; la app aún no incluye asociación
-de universal/app links para Android/iOS. Para SMTP SSL implícito (por ejemplo,
-puerto 465), configura `SMTP_USE_SSL=true` y `SMTP_USE_TLS=false`; para STARTTLS
-(por ejemplo, puerto 587), usa `SMTP_USE_TLS=true` y `SMTP_USE_SSL=false`.
-Una respuesta exitosa indica que el relay aceptó el correo, no garantiza la
-entrega en bandeja; revisa sus registros de entrega y spam si el mensaje no llega.
+de universal/app links para Android/iOS. Una respuesta exitosa indica que
+Resend aceptó el correo, no garantiza la entrega en bandeja; revisa los logs de
+entrega y eventos de Resend si el mensaje no llega.

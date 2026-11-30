@@ -62,7 +62,7 @@ class AuthRepository:
         redirect_to: str,
         user_data: Optional[Dict[str, Any]] = None,
     ) -> str:
-        """Genera un enlace Auth de Supabase para enviarlo mediante el SMTP configurado."""
+        """Genera un enlace Auth de Supabase para entregarlo mediante Resend."""
         from app.core.supabase import get_supabase_admin_client, supabase_admin_client
 
         admin_client = supabase_admin_client or get_supabase_admin_client()

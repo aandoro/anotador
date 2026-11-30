@@ -199,7 +199,7 @@ Crear un script/migración idempotente nuevo en `backend/supabase/` con, como m�
 8. Guardar historial de desvinculación (quién y cuándo; motivo opcional) y soportar una relación futura con otro entrenador.
 9. Crear `trainer_unlink_requests` con token de un solo uso, destinatario, expiración y estado para confirmar desvinculaciones.
 
-Para invitaciones y confirmaciones, configurar el SMTP del backend y las URLs de retorno web/móvil permitidas en Supabase Auth. `generate_link` crea la URL de acción pero no manda el correo; el backend la entrega a través de su propio SMTP. Los enlaces deben abrir la app, comprobar la sesión/email y llamar al backend para consumir la invitación o solicitud de desvinculación de forma idempotente. Para las notificaciones de desvinculación, el backend envía el correo por SMTP (sin exponer credenciales al cliente).
+Para invitaciones y confirmaciones, configurar Resend en el backend (`RESEND_API_KEY` y `RESEND_FROM_EMAIL`) y las URLs de retorno web/móvil permitidas en Supabase Auth. `generate_link` crea la URL de acción pero no manda el correo; el backend la entrega a través de la API HTTPS de Resend. Los enlaces deben abrir la app, comprobar la sesión/email y llamar al backend para consumir la invitación o solicitud de desvinculación de forma idempotente. Para las notificaciones de desvinculación, el backend envía el correo por Resend (sin exponer credenciales al cliente).
 
 Secuencia segura:
 
@@ -296,7 +296,7 @@ Decisiones ya definidas:
 
 - Mantener como `trainer` la cuenta `kbeandoro@gmail.com`; migrar las demás cuentas antiguas según se confirme que no son entrenadores reales.
 - Buscar cuentas existentes por email y permitir también invitar emails sin cuenta; si no existe perfil, no se muestra nombre hasta el registro.
-- Usar Supabase Auth para generar enlaces de invitación/login y el SMTP del backend para entregarlos.
+- Usar Supabase Auth para generar enlaces de invitación/login y Resend desde el backend para entregarlos.
 - El entrenador solo consulta PRs; no los edita.
 - No agregar pantalla de administración de entrenadores en esta entrega.
 - Mostrar datos básicos, sin email del atleta.

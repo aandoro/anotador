@@ -109,7 +109,10 @@ class _TrainerAthletesScreenState extends State<TrainerAthletesScreen> {
 
   Future<void> _sendInvitations() async {
     if (_selectedInvites.isEmpty || _sendingInvites) return;
-    setState(() => _sendingInvites = true);
+    setState(() {
+      _sendingInvites = true;
+      _error = null;
+    });
     var sentCount = 0;
     String? relayMessage;
     try {
@@ -136,8 +139,8 @@ class _TrainerAthletesScreenState extends State<TrainerAthletesScreen> {
           SnackBar(
             content: Text(
               sentCount == 1
-                  ? relayMessage ?? 'El servidor de correo aceptó la invitación.'
-                  : 'El servidor de correo aceptó $sentCount invitaciones. '
+                  ? relayMessage ?? 'Resend aceptó la invitación.'
+                  : 'Resend aceptó $sentCount invitaciones. '
                       'La entrega puede demorar; revisa también spam.',
             ),
           ),
@@ -148,6 +151,7 @@ class _TrainerAthletesScreenState extends State<TrainerAthletesScreen> {
         final message = sentCount == 0
             ? 'No se pudo enviar la invitación: $error'
             : 'Se enviaron $sentCount invitaciones; las restantes fallaron: $error';
+        setState(() => _error = message);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(message)),
         );

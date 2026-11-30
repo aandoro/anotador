@@ -1,43 +1,34 @@
-import ssl
-import smtplib
-from email.message import EmailMessage
+import httpx
 
 from app.core.config import settings
 
+RESEND_EMAILS_URL = "https://api.resend.com/emails"
+
 
 def send_action_email(destination: str, subject: str, body: str) -> None:
-    """Deliver a one-use action link through the configured SMTP relay."""
-    required = (
-        settings.SMTP_HOST,
-        settings.SMTP_FROM_EMAIL,
-        settings.FRONTEND_AUTH_CALLBACK_URL,
+    """Deliver an email through the Resend HTTP API."""
+    if not settings.RESEND_API_KEY:
+        raise RuntimeError("RESEND_API_KEY no está configurado")
+    if not settings.RESEND_FROM_EMAIL:
+        raise RuntimeError("RESEND_FROM_EMAIL no está configurado")
+    if not settings.FRONTEND_AUTH_CALLBACK_URL:
+        raise RuntimeError("FRONTEND_AUTH_CALLBACK_URL no está configurado")
+
+    response = httpx.post(
+        RESEND_EMAILS_URL,
+        headers={
+            "Authorization": f"Bearer {settings.RESEND_API_KEY}",
+            "Content-Type": "application/json",
+        },
+        json={
+            "from": settings.RESEND_FROM_EMAIL,
+            "to": [destination],
+            "subject": subject,
+            "text": body,
+        },
+        timeout=15.0,
     )
-    if not all(required):
-        raise RuntimeError("SMTP y FRONTEND_AUTH_CALLBACK_URL deben estar configurados")
-    if settings.SMTP_USE_TLS and settings.SMTP_USE_SSL:
-        raise RuntimeError("Configura solo uno entre SMTP_USE_TLS y SMTP_USE_SSL")
-
-    message = EmailMessage()
-    message["Subject"] = subject
-    message["From"] = settings.SMTP_FROM_EMAIL
-    message["To"] = destination
-    message.set_content(body)
-
-    if settings.SMTP_USE_SSL:
-        connection = smtplib.SMTP_SSL(
-            settings.SMTP_HOST,
-            settings.SMTP_PORT,
-            timeout=15,
-            context=ssl.create_default_context(),
+    if response.is_error:
+        raise RuntimeError(
+            f"Resend rechazó el correo (HTTP {response.status_code}): {response.text}"
         )
-    else:
-        connection = smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=15)
-
-    with connection as smtp:
-        if settings.SMTP_USE_TLS:
-            smtp.starttls(context=ssl.create_default_context())
-        if settings.SMTP_USERNAME:
-            smtp.login(settings.SMTP_USERNAME, settings.SMTP_PASSWORD)
-        refused = smtp.send_message(message)
-        if refused:
-            raise smtplib.SMTPRecipientsRefused(refused)

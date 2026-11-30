@@ -138,7 +138,7 @@ class TrainerService:
                 f"Abre este enlace de Supabase Auth para iniciar sesión o registrarte: {link}\n"
                 "El enlace vence en 7 días y solo puede utilizarse una vez.",
             )
-            logger.info("Invitation email accepted by the configured SMTP relay")
+            logger.info("Resend accepted trainer invitation email")
         except Exception as exc:
             logger.exception("Could not deliver trainer invitation email")
             try:
@@ -154,12 +154,12 @@ class TrainerService:
                 status_code=503,
                 detail=(
                     "No se pudo generar o enviar la invitación. Verifica la configuración "
-                    "de Supabase Auth y SMTP."
+                    "de Supabase Auth y Resend."
                 ),
             ) from exc
         return {
             "message": (
-                "El servidor de correo aceptó la invitación. El destinatario debe verificar "
+                "Resend aceptó la invitación. El destinatario debe verificar "
                 "el correo e iniciar sesión; la entrega en bandeja de entrada puede demorar."
             )
         }

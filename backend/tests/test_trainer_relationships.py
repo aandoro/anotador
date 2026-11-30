@@ -143,7 +143,9 @@ class MemoryTrainerRepository:
         return row
 
     def cancel_invitation(self, token_hash):
-        self.invites.pop(token_hash, None)
+        row = self.invites.pop(token_hash, None)
+        if row:
+            self.pending.discard(row["email_normalized"])
 
     def accept_invitation(self, token_hash, athlete_id, email):
         row = self.invites.get(token_hash)
@@ -273,7 +275,7 @@ def test_invitation_token_is_hashed_and_acceptance_requires_verified_exact_email
         lambda *args: emails.append(args),
     )
     result = asyncio.run(service.invite(user(), "athlete@example.com"))
-    assert "servidor de correo aceptó" in result["message"]
+    assert "Resend aceptó" in result["message"]
     assert len(service.repository.invites) == 1
     token_hash = next(iter(service.repository.invites))
     assert len(token_hash) == 64
@@ -319,6 +321,22 @@ def test_invitation_can_target_selected_athlete_without_exposing_email(monkeypat
         InvitationCreateRequest(email="new@example.com", athlete_id="athlete-1")
 
 
+def test_failed_resend_delivery_returns_503_and_cancels_pending_invitation(monkeypatch):
+    service = make_service(monkeypatch)
+
+    def fail_delivery(*_args):
+        raise RuntimeError("Resend API timeout")
+
+    monkeypatch.setattr("app.services.trainer_service.send_action_email", fail_delivery)
+
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(service.invite(user(), "athlete@example.com"))
+
+    assert exc.value.status_code == 503
+    assert service.repository.invites == {}
+    assert "athlete@example.com" not in service.repository.pending
+
+
 def test_unlink_requires_other_party_and_admin_override_is_immediate(monkeypatch):
     service = make_service(monkeypatch)
     emails = []
@@ -356,7 +374,7 @@ def test_relationship_and_mail_flows_are_versioned_and_configurable():
     assert "confirm_trainer_unlink" in migration
     assert "FOR UPDATE" in migration
     sender_source = (Path(__file__).parents[1] / "app/utils/email_sender.py").read_text()
-    assert "SMTP_PASSWORD" in sender_source
+    assert "RESEND_API_KEY" in sender_source
     assert "FRONTEND_AUTH_CALLBACK_URL" in sender_source
 
 
