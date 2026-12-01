@@ -4,7 +4,14 @@ import '../../../../core/constants/app_colors.dart';
 import '../providers/auth_provider.dart';
 
 class ForgotPasswordScreen extends StatefulWidget {
-  const ForgotPasswordScreen({super.key});
+  final String? recoveryErrorMessage;
+  final VoidCallback? onReturnToLogin;
+
+  const ForgotPasswordScreen({
+    super.key,
+    this.recoveryErrorMessage,
+    this.onReturnToLogin,
+  });
 
   @override
   State<ForgotPasswordScreen> createState() => _ForgotPasswordScreenState();
@@ -89,6 +96,24 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                         textAlign: TextAlign.center,
                         style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
                       ),
+                      if (widget.recoveryErrorMessage != null) ...[
+                        const SizedBox(height: 16),
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: Colors.red.shade50,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: AppColors.error,
+                            ),
+                          ),
+                          child: Text(
+                            widget.recoveryErrorMessage!,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(color: AppColors.error),
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 24),
 
                       TextFormField(
@@ -139,7 +164,11 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
                       TextButton(
                         onPressed: () {
-                          Navigator.pop(context);
+                          if (widget.onReturnToLogin != null) {
+                            widget.onReturnToLogin!();
+                          } else if (Navigator.canPop(context)) {
+                            Navigator.pop(context);
+                          }
                         },
                         child: const Text('Volver al inicio de sesión'),
                       ),

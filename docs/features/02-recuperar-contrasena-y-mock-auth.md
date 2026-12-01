@@ -43,6 +43,7 @@
    - Campo para el código/token de verificación y campos de `Nueva Contraseña` y `Confirmar Contraseña` (mínimo 8 caracteres).
    - Botón para confirmar restablecimiento.
    - Redirección al login con feedback visual exitoso tras completar el cambio.
+   - Si el callback de Supabase devuelve un enlace vencido o inválido, mostrar la pantalla para solicitar un nuevo enlace en lugar de enviar al usuario al login.
 4. **Estado e Integración**:
    - Métodos en `AuthRemoteDataSource` y `AuthRepository`.
    - Nuevos métodos y estados en `AuthProvider` (`forgotPassword`, `resetPassword`).

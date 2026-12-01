@@ -9,6 +9,7 @@ import 'features/auth/presentation/providers/auth_provider.dart';
 import 'features/auth/presentation/screens/complete_invite_screen.dart';
 import 'features/auth/presentation/screens/login_screen.dart';
 import 'features/auth/presentation/screens/reset_password_screen.dart';
+import 'features/auth/presentation/utils/recovery_link_error.dart';
 import 'features/records/data/datasources/exercise_remote_datasource.dart';
 import 'features/records/data/datasources/personal_record_remote_datasource.dart';
 import 'features/dashboard/data/datasources/sponsor_remote_data_source.dart';
@@ -103,6 +104,7 @@ class _AuthWrapperState extends State<AuthWrapper> {
     final recoveryFlow = uri.path.endsWith('/reset-password') ||
         uri.queryParameters['auth_flow'] == 'recovery' ||
         fragment['type'] == 'recovery';
+    final recoveryErrorMessage = recoveryLinkErrorMessage(uri);
     final newInviteFlow = uri.queryParameters['relationship_flow'] == 'invite' &&
         fragment['type'] == 'invite';
 
@@ -121,6 +123,15 @@ class _AuthWrapperState extends State<AuthWrapper> {
       );
     }
 
+    if (recoveryFlow && recoveryErrorMessage != null) {
+      return ForgotPasswordScreen(
+        recoveryErrorMessage: recoveryErrorMessage,
+        onReturnToLogin: () {
+          Navigator.of(context).pushReplacementNamed('/login');
+        },
+      );
+    }
+
     if (status == AuthStatus.authenticated) {
       if (recoveryFlow) {
         return const ResetPasswordScreen(sessionRecovery: true);
@@ -131,6 +142,16 @@ class _AuthWrapperState extends State<AuthWrapper> {
         );
       }
       return const AppShell();
+    }
+
+    if (recoveryFlow) {
+      return ForgotPasswordScreen(
+        recoveryErrorMessage:
+            'No pudimos validar el enlace. Puede haber vencido o ya haber sido utilizado. Solicita uno nuevo.',
+        onReturnToLogin: () {
+          Navigator.of(context).pushReplacementNamed('/login');
+        },
+      );
     }
 
     return const LoginScreen();
