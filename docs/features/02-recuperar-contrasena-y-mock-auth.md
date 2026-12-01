@@ -22,6 +22,8 @@
    - Recibe el email del usuario.
    - En modo Supabase real: ejecuta `reset_password_for_email`.
    - Protección anti-enumeración: siempre devuelve respuesta exitosa (HTTP 200) independientemente de si el correo existe o no en la base de datos.
+   - Supabase Auth envía el correo usando su plantilla y configuración SMTP; `FRONTEND_RESET_PASSWORD_URL` debe estar permitido en las URLs de redirect de Supabase Auth.
+   - El SMTP predeterminado de Supabase solo sirve para pruebas con direcciones autorizadas del equipo y tiene límites de envío; para usuarios reales se debe configurar SMTP en Supabase.
 2. **Endpoint `POST /api/v1/auth/reset-password`**:
    - Recibe el token/código OTP y la nueva contraseña (`min_length=8`).
    - Valida el token y actualiza la credencial del usuario.

@@ -8,7 +8,6 @@ from app.main import app
 from app.core.config import settings
 from app.schemas.user import UserProfileResponse
 from app.core.security import get_current_user, verify_supabase_jwt
-from app.services import auth_service as auth_service_module
 from app.services.auth_service import AuthService
 from app.services.user_service import get_user_service
 
@@ -119,27 +118,20 @@ def test_forgot_password_anti_enumeration():
         settings.USE_MOCK_AUTH = original_mock_setting
 
 
-def test_forgot_password_generates_and_sends_frontend_recovery_link(monkeypatch):
+def test_forgot_password_uses_supabase_email_delivery(monkeypatch):
     class FakeAuthRepository:
         def __init__(self):
             self.arguments = None
 
-        def generate_email_action_link(self, email, link_type, redirect_to):
-            self.arguments = (email, link_type, redirect_to)
-            return "https://supabase.example/verify?token=secret"
+        def reset_password_for_email(self, email, redirect_to):
+            self.arguments = (email, redirect_to)
 
     auth_repo = FakeAuthRepository()
-    emails = []
     monkeypatch.setattr(settings, "USE_MOCK_AUTH", False)
     monkeypatch.setattr(
         settings,
         "FRONTEND_RESET_PASSWORD_URL",
         "https://anotador-swart.vercel.app/reset-password",
-    )
-    monkeypatch.setattr(
-        auth_service_module,
-        "send_action_email",
-        lambda *args: emails.append(args),
     )
     service = AuthService(auth_repo=auth_repo, user_repo=object())
 
@@ -147,12 +139,8 @@ def test_forgot_password_generates_and_sends_frontend_recovery_link(monkeypatch)
 
     assert auth_repo.arguments == (
         "athlete@example.test",
-        "recovery",
         "https://anotador-swart.vercel.app/reset-password",
     )
-    assert emails[0][0] == "athlete@example.test"
-    assert emails[0][3] == "https://supabase.example/verify?token=secret"
-    assert emails[0][4] == "Elegir nueva contraseña"
     assert "restablecer tu contraseña" in response.message
 
 
