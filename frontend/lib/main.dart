@@ -11,6 +11,7 @@ import 'features/auth/presentation/screens/login_screen.dart';
 import 'features/auth/presentation/screens/reset_password_screen.dart';
 import 'features/records/data/datasources/exercise_remote_datasource.dart';
 import 'features/records/data/datasources/personal_record_remote_datasource.dart';
+import 'features/dashboard/data/datasources/sponsor_remote_data_source.dart';
 import 'features/records/presentation/providers/records_provider.dart';
 import 'core/layout/app_shell.dart';
 
@@ -25,11 +26,13 @@ void main() {
   );
   final exerciseDataSource = ExerciseRemoteDataSourceImpl(apiClient: apiClient);
   final personalRecordDataSource = PersonalRecordRemoteDataSourceImpl(apiClient: apiClient);
+  final sponsorDataSource = SponsorRemoteDataSourceImpl(apiClient: apiClient);
 
   runApp(
     MultiProvider(
       providers: [
         Provider<ApiClient>.value(value: apiClient),
+        Provider<SponsorRemoteDataSource>.value(value: sponsorDataSource),
         ChangeNotifierProvider(
           create: (_) => AuthProvider(repository: authRepository),
         ),

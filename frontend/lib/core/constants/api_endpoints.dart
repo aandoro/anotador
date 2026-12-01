@@ -32,6 +32,9 @@ class ApiEndpoints {
   static String get exercises => '$baseUrl$apiV1Prefix/exercises';
   static String get records => '$baseUrl$apiV1Prefix/records';
   static String get recordsProgression => '$baseUrl$apiV1Prefix/records/progression';
+  static String get activeSponsor => '$baseUrl$apiV1Prefix/sponsors/active';
+  static String sponsorClick(String sponsorId) =>
+      '$baseUrl$apiV1Prefix/sponsors/$sponsorId/click';
   static String get trainerAthletes => '$baseUrl$apiV1Prefix/trainers/athletes';
   static String get trainerSearch => '$baseUrl$apiV1Prefix/trainers/search';
   static String get trainerInvitations => '$baseUrl$apiV1Prefix/trainers/invitations';

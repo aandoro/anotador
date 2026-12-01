@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/constants/app_colors.dart';
+import '../../data/datasources/sponsor_remote_data_source.dart';
+import '../widgets/sponsor_card.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 
 class DashboardScreen extends StatelessWidget {
@@ -68,6 +70,9 @@ class DashboardScreen extends StatelessWidget {
                     ],
                   ),
                 ),
+              ),
+              SponsorCardLoader(
+                dataSource: context.read<SponsorRemoteDataSource>(),
               ),
             ],
           ),
