@@ -100,6 +100,38 @@ class TrainerRepository:
         )
         return bool(result.data)
 
+    def has_coach_relationship(self, coach_id: str, athlete_id: str) -> bool:
+        result = (
+            self.client.table("trainer_athletes")
+            .select("id")
+            .eq("trainer_id", coach_id)
+            .eq("athlete_id", athlete_id)
+            .eq("status", "active")
+            .limit(1)
+            .execute()
+        )
+        return bool(result.data)
+
+    def find_coach_by_code(self, code: str) -> Optional[Dict[str, Any]]:
+        result = (
+            self.client.table("profiles")
+            .select("id,role,coach_code")
+            .eq("coach_code", code)
+            .eq("role", "coach")
+            .limit(1)
+            .execute()
+        )
+        return result.data[0] if result.data else None
+
+    def link_athlete_by_code(self, athlete_id: str, code: str) -> Dict[str, Any]:
+        result = self.client.rpc(
+            "link_athlete_with_coach_code",
+            {"p_athlete_id": athlete_id, "p_coach_code": code},
+        ).execute()
+        if not result.data:
+            raise ValueError("Código inválido o el atleta ya tiene un entrenador")
+        return result.data[0] if isinstance(result.data, list) else result.data
+
     def has_pending_invitation(self, email: str) -> bool:
         result = (
             self.client.table("trainer_invitations")
@@ -164,7 +196,7 @@ class TrainerRepository:
         ).eq("status", "pending").execute()
 
     def list_relationships(self, user_id: str, role: str) -> List[Dict[str, Any]]:
-        key = "trainer_id" if role == "trainer" else "athlete_id"
+        key = "trainer_id" if role == "coach" else "athlete_id"
         result = (
             self.client.table("trainer_athletes")
             .select("*")

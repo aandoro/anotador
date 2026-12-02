@@ -42,7 +42,7 @@ void main() {
     email: 'carlos@mio.app',
     firstName: 'Carlos',
     lastName: 'Gómez',
-    role: 'trainer',
+    role: 'coach',
   );
 
   Widget createWidgetUnderTest(AuthProvider authProvider) {

@@ -43,7 +43,7 @@ void main() {
         'email': 'trainer@mio.app',
         'first_name': 'Juan',
         'last_name': 'Pérez',
-        'role': 'trainer',
+        'role': 'coach',
         'profile_image_url': 'https://example.com/avatar.jpg',
       };
 
@@ -53,7 +53,7 @@ void main() {
       expect(user.email, 'trainer@mio.app');
       expect(user.firstName, 'Juan');
       expect(user.lastName, 'Pérez');
-      expect(user.role, 'trainer');
+      expect(user.role, 'coach');
       expect(user.fullName, 'Juan Pérez');
       expect(user.isAdmin, isFalse);
     });
@@ -64,7 +64,7 @@ void main() {
         email: 'trainer@mio.app',
         firstName: 'Juan',
         lastName: 'Pérez',
-        role: 'trainer',
+        role: 'coach',
       );
 
       final updated = initial.copyWith(firstName: 'Carlos');

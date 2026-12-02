@@ -1,5 +1,7 @@
 import asyncio
 import logging
+import secrets
+import string
 from datetime import datetime, timezone
 from typing import Optional
 from fastapi import HTTPException, status
@@ -87,7 +89,20 @@ class UserService:
                     status_code=status.HTTP_409_CONFLICT,
                     detail="No se puede quitar el rol del único administrador",
                 )
-        updated = self.user_repo.update_profile(user_id, {"role": role})
+        update_data = {"role": role}
+        if role == "coach" and not profile.coach_code:
+            alphabet = string.ascii_uppercase + string.digits
+            for _ in range(10):
+                code = "MIO-" + "".join(secrets.choice(alphabet) for _ in range(8))
+                if not self.user_repo.coach_code_exists(code):
+                    update_data["coach_code"] = code
+                    break
+            else:
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail="No se pudo asignar un código de entrenador",
+                )
+        updated = self.user_repo.update_profile(user_id, update_data)
         if not updated:
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

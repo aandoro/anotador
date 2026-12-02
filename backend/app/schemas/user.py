@@ -8,7 +8,8 @@ class UserProfileResponse(BaseModel):
     email: str
     first_name: str
     last_name: str
-    role: str
+    role: Literal["admin", "coach", "athlete"]
+    coach_code: Optional[str] = None
     email_verified: bool = False
     profile_image_url: Optional[str] = None
     created_at: Optional[datetime] = None
@@ -30,7 +31,7 @@ class UserProfileUpdateRequest(BaseModel):
 
 
 class UserRoleUpdateRequest(BaseModel):
-    role: Literal["admin", "trainer", "athlete"]
+    role: Literal["admin", "coach", "athlete"]
 
     model_config = ConfigDict(extra="forbid")
 

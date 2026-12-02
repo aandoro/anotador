@@ -44,6 +44,16 @@ class UserRepository:
         )
         return result.count or 0
 
+    def coach_code_exists(self, code: str) -> bool:
+        result = (
+            self.admin_client.table("profiles")
+            .select("id")
+            .eq("coach_code", code)
+            .limit(1)
+            .execute()
+        )
+        return bool(result.data)
+
     def upsert_profile(self, profile_data: Dict[str, Any]) -> ProfileModel:
         """Inserta o actualiza un registro en la tabla profiles."""
         res = self.admin_client.table("profiles").upsert(profile_data).execute()

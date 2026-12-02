@@ -17,7 +17,7 @@ from app.services.auth_service import AuthService
 from app.services.trainer_service import TrainerService
 
 
-def user(role="trainer", email="coach@example.com", user_id="trainer-1", verified=True):
+def user(role="coach", email="coach@example.com", user_id="trainer-1", verified=True):
     return UserProfileResponse(
         id=user_id,
         email=email,
@@ -56,14 +56,15 @@ class RegistrationUserRepository:
 
 
 def test_public_registration_does_not_accept_or_assign_client_role():
-    with pytest.raises(Exception):
-        UserRegisterRequest(
-            email="athlete@example.com",
-            password="password",
-            first_name="A",
-            last_name="B",
-            role="trainer",
-        )
+    for role in ("coach", "trainer"):
+        with pytest.raises(Exception):
+            UserRegisterRequest(
+                email="athlete@example.com",
+                password="password",
+                first_name="A",
+                last_name="B",
+                role=role,
+            )
 
     auth_repo = RegistrationAuthRepository()
     user_repo = RegistrationUserRepository()
@@ -134,6 +135,12 @@ class MemoryTrainerRepository:
     def has_active_relationship(self, athlete_id):
         return athlete_id in self.active
 
+    def link_athlete_by_code(self, athlete_id, code):
+        if code != "MIO-ABCD1234" or athlete_id in self.active:
+            raise ValueError("invalid code or already linked")
+        self.active.add(athlete_id)
+        return {**self.relationship, "athlete_id": athlete_id}
+
     def has_pending_invitation(self, email):
         return email in self.pending
 
@@ -161,7 +168,7 @@ class MemoryTrainerRepository:
         return {**self.relationship, "athlete_id": athlete_id}
 
     def list_relationships(self, _user_id, _role):
-        key = "trainer_id" if _role == "trainer" else "athlete_id"
+        key = "trainer_id" if _role == "coach" else "athlete_id"
         return (
             [self.relationship]
             if self.relationship["status"] == "active"
@@ -177,7 +184,7 @@ class MemoryTrainerRepository:
             "email": "coach@example.com",
             "first_name": "Sam",
             "last_name": "Coach",
-            "role": "trainer",
+            "role": "coach",
         }
 
     def get_relationship(self, relationship_id):
@@ -264,6 +271,18 @@ def test_nontrainer_search_and_unrelated_athlete_detail_are_denied(monkeypatch):
     with pytest.raises(HTTPException) as exc:
         asyncio.run(service.get_athlete_detail(user(user_id="trainer-2"), "athlete-1"))
     assert exc.value.status_code == 404
+
+
+def test_athlete_can_link_by_code_and_other_roles_are_denied(monkeypatch):
+    service = make_service(monkeypatch)
+    athlete = user("athlete", "athlete@example.com", "athlete-1")
+    linked = asyncio.run(service.link_by_code(athlete, " mio-abcd1234 "))
+    assert linked.athlete_id == "athlete-1"
+    assert "athlete-1" in service.repository.active
+
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(service.link_by_code(user(), "MIO-ABCD1234"))
+    assert exc.value.status_code == 403
 
 
 def test_invitation_token_is_hashed_and_acceptance_requires_verified_exact_email(monkeypatch):
@@ -364,14 +383,16 @@ def test_unlink_requires_other_party_and_admin_override_is_immediate(monkeypatch
 
 
 def test_relationship_and_mail_flows_are_versioned_and_configurable():
-    migration = (Path(__file__).parents[1] / "supabase/schema_trainer_athletes.sql").read_text()
-    assert "uq_trainer_athletes_active_athlete" in migration
-    assert "lower(email) = 'kbeandoro@gmail.com'" in migration
-    assert "role = 'trainer' OR role IS NULL" in migration
-    assert "THEN 'athlete'" in migration
-    assert "accept_trainer_invitation" in migration
-    assert "confirm_trainer_unlink" in migration
-    assert "FOR UPDATE" in migration
+    migration = (Path(__file__).parents[1] / "supabase/migrations/20261202_coach_routines.sql").read_text()
+    schema = (Path(__file__).parents[1] / "supabase/schema_trainer_athletes.sql").read_text()
+    assert "uq_trainer_athletes_active_athlete" in schema
+    assert "role = 'coach' WHERE role = 'trainer'" in migration
+    assert "SET status = 'cancelled'" in migration
+    assert "activate_routine_version" in migration
+    assert "link_athlete_with_coach_code" in migration
+    assert "FOR UPDATE" in schema
+    assert "accept_trainer_invitation" in schema
+    assert "confirm_trainer_unlink" in schema
     sender_source = (Path(__file__).parents[1] / "app/utils/email_sender.py").read_text()
     assert "RESEND_API_KEY" in sender_source
     assert "<!doctype html>" in sender_source
@@ -382,7 +403,7 @@ def test_mock_auth_preserves_each_supported_role_on_refresh(monkeypatch):
     service = AuthService()
     for email, expected_role in (
         ("athlete@example.com", "athlete"),
-        ("trainer@example.com", "trainer"),
+        ("trainer@example.com", "coach"),
         ("admin@example.com", "admin"),
     ):
         login = asyncio.run(

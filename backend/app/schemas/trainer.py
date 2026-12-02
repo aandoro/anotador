@@ -43,6 +43,10 @@ class TokenRequest(BaseModel):
     token: str = Field(..., min_length=32, max_length=256)
 
 
+class CoachCodeRequest(BaseModel):
+    coach_code: str = Field(..., min_length=1, max_length=32)
+
+
 class UnlinkRequestResponse(BaseModel):
     message: str
     unlink_pending: bool = True

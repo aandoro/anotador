@@ -58,7 +58,7 @@ class FakeRemoteDataSource implements AuthRemoteDataSource {
       email: 'user@mio.app',
       firstName: 'Test',
       lastName: 'User',
-      role: 'trainer',
+      role: 'coach',
     );
   }
 
@@ -76,7 +76,7 @@ class FakeRemoteDataSource implements AuthRemoteDataSource {
         'email': 'user@mio.app',
         'first_name': 'Test',
         'last_name': 'User',
-        'role': 'trainer',
+        'role': 'coach',
         'profile_image_url': null,
       },
     };

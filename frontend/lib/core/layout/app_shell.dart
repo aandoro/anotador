@@ -30,23 +30,17 @@ class _AppShellState extends State<AppShell> {
     final uri = Uri.base;
     final token = uri.queryParameters['relationship_token'];
     final flow = uri.queryParameters['relationship_flow'];
-    if (!{'invite', 'unlink'}.contains(flow) || token == null) return;
+    if (flow != 'unlink' || token == null) return;
     _handledEmailAction = true;
     try {
       await context.read<ApiClient>().post(
-        flow == 'invite'
-            ? ApiEndpoints.trainerAcceptInvitation
-            : ApiEndpoints.trainerConfirmUnlink,
+        ApiEndpoints.trainerConfirmUnlink,
         body: {'token': token},
       );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(
-              flow == 'invite'
-                  ? 'Invitación aceptada. Ya tienes un entrenador relacionado.'
-                  : 'Relación finalizada y ambas partes notificadas.',
-            ),
+            content: const Text('Relación finalizada y ambas partes notificadas.'),
           ),
         );
       }

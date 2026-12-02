@@ -68,6 +68,29 @@ class ApiClient {
     }
   }
 
+  Future<List<int>> getBytes(String url, {Map<String, String>? headers}) async {
+    final response = await getFile(url, headers: headers);
+    return response.bodyBytes;
+  }
+
+  Future<http.Response> getFile(String url, {Map<String, String>? headers}) async {
+    try {
+      final response = await _client.get(
+        Uri.parse(url),
+        headers: _buildHeaders(headers),
+      ).timeout(_timeout);
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return response;
+      }
+      _processResponse(response);
+      throw ApiException('Error descargando el archivo', statusCode: response.statusCode);
+    } on TimeoutException {
+      throw NetworkException('Tiempo de espera agotado al descargar el archivo.');
+    } on http.ClientException catch (e) {
+      throw NetworkException('Error de red: ${e.message}');
+    }
+  }
+
   Future<dynamic> post(
     String url, {
     Map<String, dynamic>? body,
@@ -164,6 +187,11 @@ class ApiClient {
         mediaType = MediaType('image', 'png');
       } else if (ext == 'webp') {
         mediaType = MediaType('image', 'webp');
+      } else if (ext == 'xlsx') {
+        mediaType = MediaType(
+          'application',
+          'vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        );
       }
 
       request.files.add(http.MultipartFile.fromBytes(
@@ -200,7 +228,19 @@ class ApiClient {
       String message = 'Error en la petición (${response.statusCode})';
       if (body is Map<String, dynamic>) {
         if (body['detail'] != null) {
-          message = body['detail'].toString();
+          final detail = body['detail'];
+          if (detail is List<dynamic>) {
+            message = detail.map((item) {
+              if (item is Map<String, dynamic>) {
+                final row = item['row'] == null ? '' : 'Fila ${item['row']} · ';
+                final field = item['field'] == null ? '' : '${item['field']}: ';
+                return '$row$field${item['message'] ?? item['msg'] ?? item}';
+              }
+              return item.toString();
+            }).join('\n');
+          } else {
+            message = detail.toString();
+          }
         } else if (body['message'] != null) {
           message = body['message'].toString();
         }

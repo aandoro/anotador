@@ -1,17 +1,56 @@
 from fastapi.testclient import TestClient
 from datetime import date
+import asyncio
+import pytest
+from fastapi import HTTPException
 from app.main import app
 from app.core.security import get_current_user
 from app.schemas.user import UserProfileResponse
+from app.models.personal_record import PersonalRecordModel
+from app.schemas.personal_record import PersonalRecordCreateRequest
+from app.services.personal_record_service import PersonalRecordService
 
 client = TestClient(app)
+
+
+def test_pr_can_link_only_to_matching_active_routine_exercise():
+    class RecordRepositoryFake:
+        def create(self, data):
+            return PersonalRecordModel(id="pr-1", **data)
+
+    class RoutineRepositoryFake:
+        def active_exercise_name(self, user_id, exercise_id):
+            return "Sentadilla Trasera" if (user_id, exercise_id) == ("athlete-1", "routine-ex-1") else None
+
+    service = PersonalRecordService(
+        record_repo=RecordRepositoryFake(),
+        routine_repo=RoutineRepositoryFake(),
+    )
+    request = PersonalRecordCreateRequest(
+        exercise_name="Sentadilla Trasera",
+        weight_kg=100,
+        reps=5,
+        routine_exercise_id="routine-ex-1",
+    )
+    created = asyncio.run(service.create_record("athlete-1", request))
+    assert created.routine_exercise_id == "routine-ex-1"
+
+    invalid = PersonalRecordCreateRequest(
+        exercise_name="Press de Banca",
+        weight_kg=100,
+        reps=5,
+        routine_exercise_id="routine-ex-1",
+    )
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(service.create_record("athlete-1", invalid))
+    assert exc.value.status_code == 422
 
 USER_A = UserProfileResponse(
     id="user-a-1111",
     email="user.a@mio.app",
     first_name="Usuario",
     last_name="Uno",
-    role="trainer",
+    role="athlete",
     profile_image_url=None,
     created_at=None,
     updated_at=None,
@@ -22,7 +61,7 @@ USER_B = UserProfileResponse(
     email="user.b@mio.app",
     first_name="Usuario",
     last_name="Dos",
-    role="trainer",
+    role="athlete",
     profile_image_url=None,
     created_at=None,
     updated_at=None,
@@ -42,6 +81,25 @@ def test_create_record_unauthorized():
         json={"exercise_name": "Sentadilla Trasera", "weight_kg": 100.0, "reps": 3},
     )
     assert res.status_code in (401, 403)
+
+
+def test_coach_cannot_access_personal_records_endpoints():
+    coach = USER_A.model_copy(update={"role": "coach"})
+    app.dependency_overrides[get_current_user] = lambda: coach
+    try:
+        responses = [
+            client.get("/api/v1/records"),
+            client.get("/api/v1/records/progression"),
+            client.post(
+                "/api/v1/records",
+                json={"exercise_name": "Sentadilla Trasera", "weight_kg": 100, "reps": 5},
+            ),
+            client.put("/api/v1/records/pr-1", json={"notes": "not allowed"}),
+            client.delete("/api/v1/records/pr-1"),
+        ]
+        assert all(response.status_code == 403 for response in responses)
+    finally:
+        app.dependency_overrides.clear()
 
 
 def test_create_and_get_records_authenticated():
@@ -128,7 +186,7 @@ def test_get_records_progression_authenticated_and_delta():
         email="prog@mio.app",
         first_name="Prog",
         last_name="User",
-        role="trainer",
+        role="athlete",
         profile_image_url=None,
         created_at=None,
         updated_at=None,

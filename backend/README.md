@@ -58,18 +58,37 @@ pytest -v
 
 Detalle completo: [`docs/despliegue_cloud_y_pwa.md`](../docs/despliegue_cloud_y_pwa.md).
 
-### Relaciones atleta-entrenador
+### Coach, routine, and PR migration
 
-Antes de habilitar invitaciones, respalda `public.profiles` y ejecuta manualmente
-[`supabase/schema_trainer_athletes.sql`](supabase/schema_trainer_athletes.sql) en el
-SQL Editor de Supabase. Configura `FRONTEND_AUTH_CALLBACK_URL` y las variables
-`RESEND_API_KEY` y `RESEND_FROM_EMAIL` del `.env.example` en el backend.
-Supabase Auth `generate_link` solo genera el enlace: el backend lo entrega
-usando la API HTTPS de Resend, independientemente del mailer de Supabase. El
-dominio del remitente debe estar verificado en Resend. Agrega el callback web a
-las URLs permitidas de redirect de Supabase Auth. El rol
-`trainer` se provisiona solo por administración/backend, nunca desde registro
-público. Los enlaces requieren el callback web; la app aún no incluye asociación
-de universal/app links para Android/iOS. Una respuesta exitosa indica que
-Resend aceptó el correo, no garantiza la entrega en bandeja; revisa los logs de
-entrega y eventos de Resend si el mensaje no llega.
+Routine versions and coach-code linking use a manually applied Supabase migration.
+Before deploying the backend/frontend changes:
+
+1. Back up the Supabase database and confirm the current relationship schema has
+   been applied (`supabase/schema_trainer_athletes.sql`). This is the initial
+   relationship schema, not the upgrade script for an existing installation.
+2. For an existing database that already has the relationship schema, run only
+   the incremental migration below. For a new database without that schema,
+   apply `supabase/schema_trainer_athletes.sql` once first.
+3. Open **Supabase Dashboard → SQL Editor**, paste and run
+   `supabase/migrations/20261202_coach_routines.sql` against the intended project.
+   The script is idempotent and can be safely re-run.
+4. Verify that profile roles are limited to `admin`, `coach`, and `athlete`, that
+   coach profiles have unique codes, and that `routine_versions`,
+   `routine_exercises`, and `personal_records.routine_exercise_id` exist.
+5. Deploy the backend (including `openpyxl`) and Flutter app after the migration.
+
+The migration converts legacy `trainer` roles to `coach`, cancels pending
+email invitations without deleting their audit rows, and leaves relationship,
+routine-version, and PR history intact. It does not introduce an automated
+migration runner.
+
+Public registration remains athlete-only. Administrators provision coach
+accounts via the admin role endpoint; that operation assigns a permanent code.
+Athletes link by entering the code in their profile. Coaches manage only routines
+for their currently linked athletes.
+
+Routine imports accept `.xlsx` files up to 5 MB. The first worksheet uses the
+columns `Día`, `Orden`, `Ejercicio`, `Series`, `Repeticiones`, `Peso (kg)`,
+`RIR/RPE`, `Descanso (seg)`, and `Notas`; exports include the live exercise
+catalog on `Catalogo_Ejercicios` and are generated from the active routine or a
+blank template.

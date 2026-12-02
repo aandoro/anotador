@@ -1,12 +1,44 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/constants/api_endpoints.dart';
+import '../../../../core/network/api_client.dart';
 import '../../data/datasources/sponsor_remote_data_source.dart';
 import '../widgets/sponsor_card.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
+import '../../../trainer/presentation/screens/trainer_athletes_screen.dart';
 
-class DashboardScreen extends StatelessWidget {
+class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
+
+  @override
+  State<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends State<DashboardScreen> {
+  List<Map<String, dynamic>> _athletes = [];
+  String? _athletesError;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadAthletes());
+  }
+
+  Future<void> _loadAthletes() async {
+    try {
+      final result =
+          await context.read<ApiClient>().get(ApiEndpoints.trainerAthletes) as List<dynamic>;
+      if (mounted) {
+        setState(() {
+          _athletes = result.cast<Map<String, dynamic>>();
+          _athletesError = null;
+        });
+      }
+    } catch (error) {
+      if (mounted) setState(() => _athletesError = error.toString());
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -17,9 +49,12 @@ class DashboardScreen extends StatelessWidget {
         centerTitle: false,
       ),
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20.0),
-          child: Column(
+        child: RefreshIndicator(
+          onRefresh: _loadAthletes,
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.all(20.0),
+            child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
@@ -38,6 +73,52 @@ class DashboardScreen extends StatelessWidget {
                       color: AppColors.textSecondary,
                     ),
               ),
+              if (user?.isTrainer == true) ...[
+                const SizedBox(height: 18),
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.key_outlined, color: AppColors.primary),
+                    title: const Text('Tu código de entrenador'),
+                    subtitle: SelectableText(
+                      user?.coachCode ?? 'Código no disponible',
+                      style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text('Atletas vinculados (${_athletes.length})',
+                    style: Theme.of(context).textTheme.titleMedium),
+                if (_athletesError != null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Text(
+                      'No se pudieron cargar los atletas: $_athletesError',
+                      style: TextStyle(color: Theme.of(context).colorScheme.error),
+                    ),
+                  ),
+                if (_athletes.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 8),
+                    child: Text('Comparte tu código para vincular atletas.'),
+                  )
+                else
+                  ..._athletes.map((athlete) => ListTile(
+                        leading: const CircleAvatar(child: Icon(Icons.person_outline)),
+                        title: Text('${athlete['first_name']} ${athlete['last_name']}'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: athlete['relationship_id'] is String
+                            ? () => Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => AthleteDetailScreen(
+                                      athleteId: athlete['id'] as String,
+                                      relationshipId: athlete['relationship_id'] as String,
+                                    ),
+                                  ),
+                                )
+                            : null,
+                      )),
+              ],
               const SizedBox(height: 24),
               Card(
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),

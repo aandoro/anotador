@@ -12,6 +12,7 @@ from app.schemas.personal_record import (
     ProgressionPoint,
     ProgressionGroupResponse,
 )
+from app.repositories.routine_repository import RoutineRepository, get_routine_repository
 
 
 class PersonalRecordService:
@@ -20,8 +21,9 @@ class PersonalRecordService:
     PROHIBIDO interactuar directamente con Supabase (debe consumir el repositorio).
     """
 
-    def __init__(self, record_repo: PersonalRecordRepository = None):
+    def __init__(self, record_repo: PersonalRecordRepository = None, routine_repo: RoutineRepository = None):
         self.record_repo = record_repo or get_personal_record_repository()
+        self.routine_repo = routine_repo or get_routine_repository()
 
     async def get_user_records(self, user_id: str) -> List[PersonalRecordResponse]:
         """
@@ -48,11 +50,21 @@ class PersonalRecordService:
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="La cantidad de repeticiones debe ser al menos 1",
             )
+        if payload.routine_exercise_id:
+            routine_name = await asyncio.to_thread(
+                self.routine_repo.active_exercise_name, user_id, payload.routine_exercise_id
+            )
+            if routine_name is None or routine_name != payload.exercise_name.strip():
+                raise HTTPException(
+                    status_code=422,
+                    detail="El ejercicio seleccionado no coincide con la rutina activa",
+                )
 
         record_dict = {
             "user_id": user_id,
             "exercise_name": payload.exercise_name.strip(),
             "exercise_id": payload.exercise_id,
+            "routine_exercise_id": payload.routine_exercise_id,
             "weight_kg": float(payload.weight_kg),
             "reps": int(payload.reps),
             "record_date": payload.record_date,
@@ -100,6 +112,18 @@ class PersonalRecordService:
             update_dict["exercise_name"] = update_dict["exercise_name"].strip()
         if "notes" in update_dict and update_dict["notes"]:
             update_dict["notes"] = update_dict["notes"].strip()
+        if update_dict.get("routine_exercise_id"):
+            routine_name = await asyncio.to_thread(
+                self.routine_repo.active_exercise_name,
+                user_id,
+                update_dict["routine_exercise_id"],
+            )
+            target_name = update_dict.get("exercise_name", existing.exercise_name)
+            if routine_name is None or routine_name != target_name:
+                raise HTTPException(
+                    status_code=422,
+                    detail="El ejercicio seleccionado no coincide con la rutina activa",
+                )
 
         if not update_dict:
             return PersonalRecordResponse(**existing.model_dump())

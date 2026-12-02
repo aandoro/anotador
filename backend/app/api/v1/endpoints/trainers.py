@@ -1,52 +1,59 @@
 from typing import Any, Dict, List
+from fastapi import File, Response, UploadFile
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends
 
 from app.core.security import get_current_user
 from app.schemas.trainer import (
-    InvitationCreateRequest,
-    InvitationCreateResponse,
+    CoachCodeRequest,
     TokenRequest,
 )
 from app.schemas.user import UserProfileResponse
 from app.services.trainer_service import TrainerService, get_trainer_service
+from app.services.routine_service import RoutineService, get_routine_service
 
 router = APIRouter()
 
 
-@router.get("/search", response_model=Dict[str, Any])
-async def search_athlete(
-    q: str = Query(..., min_length=3, max_length=100),
+@router.post("/link")
+async def link_coach_by_code(
+    payload: CoachCodeRequest,
     current_user: UserProfileResponse = Depends(get_current_user),
     service: TrainerService = Depends(get_trainer_service),
 ):
-    return await service.search(current_user, q)
+    return await service.link_by_code(current_user, payload.coach_code)
 
 
-@router.post(
-    "/invitations",
-    response_model=InvitationCreateResponse,
-    status_code=status.HTTP_202_ACCEPTED,
-)
-async def create_invitation(
-    payload: InvitationCreateRequest,
+@router.get("/routine/active")
+async def get_active_routine(
     current_user: UserProfileResponse = Depends(get_current_user),
-    service: TrainerService = Depends(get_trainer_service),
+    service: RoutineService = Depends(get_routine_service),
 ):
-    return await service.invite(
-        current_user,
-        email=str(payload.email) if payload.email is not None else None,
-        athlete_id=payload.athlete_id,
+    return await service.active_for_athlete(current_user)
+
+
+@router.get("/athletes/{athlete_id}/routine/export")
+async def export_routine(
+    athlete_id: str,
+    current_user: UserProfileResponse = Depends(get_current_user),
+    service: RoutineService = Depends(get_routine_service),
+):
+    content, filename = await service.export(current_user, athlete_id)
+    return Response(
+        content=content,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 
-@router.post("/invitations/accept")
-async def accept_invitation(
-    payload: TokenRequest,
+@router.post("/athletes/{athlete_id}/routine/import")
+async def import_routine(
+    athlete_id: str,
+    file: UploadFile = File(...),
     current_user: UserProfileResponse = Depends(get_current_user),
-    service: TrainerService = Depends(get_trainer_service),
+    service: RoutineService = Depends(get_routine_service),
 ):
-    return await service.accept_invitation(current_user, payload.token)
+    return await service.import_file(current_user, athlete_id, file)
 
 
 @router.get("/athletes", response_model=List[Dict[str, Any]])

@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../../../core/constants/api_endpoints.dart';
+import '../../../../core/network/api_client.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/utils/date_format_utils.dart';
 import '../../domain/entities/exercise.dart';
@@ -32,6 +34,9 @@ class _AddRecordModalState extends State<AddRecordModal> {
   bool _isLoadingSuggestions = false;
   bool _isSubmitting = false;
   String? _exerciseValidationError;
+  List<Map<String, dynamic>> _routineExercises = [];
+  String? _selectedRoutineExerciseId;
+  String? _routineError;
 
   bool get isEditing => widget.recordToEdit != null;
 
@@ -58,6 +63,20 @@ class _AddRecordModalState extends State<AddRecordModal> {
       _repsController = TextEditingController(text: '1');
       _notesController = TextEditingController();
       _selectedDate = DateTime.now();
+      WidgetsBinding.instance.addPostFrameCallback((_) => _loadActiveRoutine());
+    }
+  }
+
+  Future<void> _loadActiveRoutine() async {
+    try {
+      final routine = await context.read<ApiClient>().get(ApiEndpoints.activeRoutine)
+          as Map<String, dynamic>?;
+      if (!mounted || routine == null) return;
+      final rows = (routine['exercises'] as List<dynamic>? ?? const [])
+          .cast<Map<String, dynamic>>();
+      setState(() => _routineExercises = rows);
+    } catch (error) {
+      if (mounted) setState(() => _routineError = error.toString());
     }
   }
 
@@ -78,6 +97,7 @@ class _AddRecordModalState extends State<AddRecordModal> {
     if (_selectedExercise != null && _selectedExercise!.name != query) {
       setState(() {
         _selectedExercise = null;
+        _selectedRoutineExerciseId = null;
       });
     }
 
@@ -165,6 +185,7 @@ class _AddRecordModalState extends State<AddRecordModal> {
       reps: reps,
       date: _selectedDate,
       notes: notes,
+      routineExerciseId: _selectedRoutineExerciseId,
     );
 
     final messenger = ScaffoldMessenger.of(context);
@@ -343,6 +364,45 @@ class _AddRecordModalState extends State<AddRecordModal> {
                     ],
 
                     const SizedBox(height: 16),
+
+                    if (!isEditing && _routineExercises.isNotEmpty) ...[
+                      DropdownButtonFormField<String>(
+                        value: _selectedRoutineExerciseId,
+                        decoration: const InputDecoration(
+                          labelText: 'Ejercicio de la rutina (opcional)',
+                          prefixIcon: Icon(Icons.view_list_outlined),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.all(Radius.circular(12)),
+                          ),
+                        ),
+                        items: _routineExercises.map((row) {
+                          final id = row['id'] as String;
+                          final label =
+                              '${row['day']} · ${row['sort_order']}. ${row['exercise_name']}';
+                          return DropdownMenuItem(value: id, child: Text(label));
+                        }).toList(),
+                        onChanged: (value) {
+                          final matches = _routineExercises
+                              .where((row) => row['id'] == value)
+                              .toList();
+                          final selected = matches.isEmpty ? null : matches.first;
+                          setState(() {
+                            _selectedRoutineExerciseId = value;
+                            if (selected != null) {
+                              final name = selected['exercise_name'] as String;
+                              _exerciseController.text = name;
+                              _selectedExercise = Exercise(id: '', name: name);
+                            }
+                          });
+                        },
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+                    if (!isEditing && _routineError != null)
+                      Text(
+                        'No se pudo cargar la rutina; puedes registrar un PR independiente. $_routineError',
+                        style: TextStyle(color: Theme.of(context).colorScheme.error),
+                      ),
 
                     // Fila con Peso y Repeticiones
                     Row(

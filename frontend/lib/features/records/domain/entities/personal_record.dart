@@ -9,6 +9,7 @@ class PersonalRecord {
   final int reps;
   final DateTime date;
   final String? notes;
+  final String? routineExerciseId;
 
   const PersonalRecord({
     required this.id,
@@ -18,6 +19,7 @@ class PersonalRecord {
     required this.reps,
     required this.date,
     this.notes,
+    this.routineExerciseId,
   });
 
   String get weightDisplay => MeasurementFormatUtils.formatWeight(weightKg);

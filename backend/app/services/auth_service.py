@@ -37,14 +37,14 @@ class AuthService:
         if normalized.startswith("admin"):
             return "admin"
         if normalized.startswith("trainer") or normalized == "kbeandoro@gmail.com":
-            return "trainer"
+            return "coach"
         return "athlete"
 
     @staticmethod
     def _mock_refresh_role(refresh_token: str) -> str:
         parts = refresh_token.removeprefix("mock_refresh_token_").split("_")
         role = parts[0] if parts else ""
-        return role if role in {"admin", "trainer"} else "athlete"
+        return role if role in {"admin", "coach"} else "athlete"
 
     async def register(self, payload: UserRegisterRequest) -> RegistrationResponse:
         """Registra un nuevo usuario en Auth y sincroniza su perfil en la base de datos."""
@@ -112,7 +112,7 @@ class AuthService:
                 id="00000000-0000-0000-0000-000000000001",
                 email=payload.email,
                 first_name="Dev",
-                last_name="Trainer",
+                last_name="Coach",
                 role=self._mock_role(payload.email),
                 profile_image_url=None,
             )
@@ -177,9 +177,9 @@ class AuthService:
                 )
             mock_profile = UserProfileResponse(
                 id="00000000-0000-0000-0000-000000000001",
-                email="dev.trainer@mio.app",
+                email="dev.coach@mio.app",
                 first_name="Dev",
-                last_name="Trainer",
+                last_name="Coach",
                 role=self._mock_refresh_role(payload.refresh_token),
                 profile_image_url=None,
             )

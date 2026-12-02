@@ -19,10 +19,10 @@ def test_models_profile_and_user_creation():
         email="test@mio.app",
         first_name="Test",
         last_name="User",
-        role="trainer",
+        role="coach",
     )
     assert profile.id == "user-123"
-    assert profile.role == "trainer"
+    assert profile.role == "coach"
 
     user = UserModel(id="user-123", email="test@mio.app", profile=profile)
     assert user.profile.first_name == "Test"

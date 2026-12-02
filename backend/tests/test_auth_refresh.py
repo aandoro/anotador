@@ -21,7 +21,7 @@ def test_refresh_token_endpoint_success_mock(monkeypatch):
     assert "access_token" in data
     assert "refresh_token" in data
     assert data["token_type"] == "bearer"
-    assert data["user"]["email"] == "dev.trainer@mio.app"
+    assert data["user"]["email"] == "dev.coach@mio.app"
 
 
 def test_refresh_token_endpoint_invalid_token(monkeypatch):
@@ -69,7 +69,7 @@ def test_auth_service_refresh_token_supabase_success(monkeypatch):
         email="supabase@mio.app",
         first_name="Supabase",
         last_name="User",
-        role="trainer",
+        role="coach",
         profile_image_url=None,
     )
 

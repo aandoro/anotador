@@ -10,6 +10,7 @@ class PersonalRecordModel extends PersonalRecord {
     required super.reps,
     required super.date,
     super.notes,
+    super.routineExerciseId,
   });
 
   factory PersonalRecordModel.fromJson(Map<String, dynamic> json) {
@@ -34,6 +35,7 @@ class PersonalRecordModel extends PersonalRecord {
       reps: reps,
       date: parsedDate,
       notes: json['notes'] as String?,
+      routineExerciseId: json['routine_exercise_id'] as String?,
     );
   }
 
@@ -46,6 +48,7 @@ class PersonalRecordModel extends PersonalRecord {
       reps: entity.reps,
       date: entity.date,
       notes: entity.notes,
+      routineExerciseId: entity.routineExerciseId,
     );
   }
 
@@ -53,6 +56,7 @@ class PersonalRecordModel extends PersonalRecord {
     return {
       'exercise_name': exerciseName,
       if (exerciseId != null) 'exercise_id': exerciseId,
+      if (routineExerciseId != null) 'routine_exercise_id': routineExerciseId,
       'weight_kg': weightKg,
       'reps': reps,
       'record_date': DateFormatUtils.formatIsoDate(date),

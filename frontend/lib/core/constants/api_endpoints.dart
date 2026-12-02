@@ -36,11 +36,14 @@ class ApiEndpoints {
   static String sponsorClick(String sponsorId) =>
       '$baseUrl$apiV1Prefix/sponsors/$sponsorId/click';
   static String get trainerAthletes => '$baseUrl$apiV1Prefix/trainers/athletes';
-  static String get trainerSearch => '$baseUrl$apiV1Prefix/trainers/search';
-  static String get trainerInvitations => '$baseUrl$apiV1Prefix/trainers/invitations';
-  static String get trainerAcceptInvitation => '$baseUrl$apiV1Prefix/trainers/invitations/accept';
+  static String get trainerLink => '$baseUrl$apiV1Prefix/trainers/link';
+  static String get activeRoutine => '$baseUrl$apiV1Prefix/trainers/routine/active';
   static String get trainerConfirmUnlink => '$baseUrl$apiV1Prefix/trainers/unlink/confirm';
   static String trainerAthlete(String athleteId) => '$trainerAthletes/$athleteId';
+  static String trainerRoutineExport(String athleteId) =>
+      '$trainerAthletes/$athleteId/routine/export';
+  static String trainerRoutineImport(String athleteId) =>
+      '$trainerAthletes/$athleteId/routine/import';
   static String trainerUnlink(String relationshipId) =>
       '$baseUrl$apiV1Prefix/trainers/relationships/$relationshipId/unlink';
 }

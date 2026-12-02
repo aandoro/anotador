@@ -6,6 +6,8 @@ import 'package:mio_app/core/network/api_client.dart';
 import 'package:mio_app/features/auth/data/models/user_model.dart';
 import 'package:mio_app/features/auth/data/repositories/auth_repository.dart';
 import 'package:mio_app/features/auth/presentation/providers/auth_provider.dart';
+import 'package:mio_app/features/dashboard/data/datasources/sponsor_remote_data_source.dart';
+import 'package:mio_app/features/dashboard/domain/entities/sponsor.dart';
 
 class _UnusedAuthRepository implements AuthRepository {
   @override
@@ -26,6 +28,14 @@ class _FakeApiClient extends ApiClient {
   Future<dynamic> get(String url, {Map<String, String>? headers}) async => [];
 }
 
+class _FakeSponsorDataSource implements SponsorRemoteDataSource {
+  @override
+  Future<Sponsor?> fetchActiveSponsor() async => null;
+
+  @override
+  Future<void> registerClick(String sponsorId) async {}
+}
+
 void main() {
   Widget appFor(String role) {
     final provider = _StaticAuthProvider(
@@ -41,18 +51,19 @@ void main() {
       providers: [
         ChangeNotifierProvider<AuthProvider>.value(value: provider),
         Provider<ApiClient>.value(value: _FakeApiClient()),
+        Provider<SponsorRemoteDataSource>.value(value: _FakeSponsorDataSource()),
       ],
       child: const MaterialApp(home: AppShell()),
     );
   }
 
-  testWidgets('trainer sees the athlete destination but not personal records', (tester) async {
-    await tester.pumpWidget(appFor('trainer'));
+  testWidgets('coach sees the athlete destination but not personal records', (tester) async {
+    await tester.pumpWidget(appFor('coach'));
     await tester.pumpAndSettle();
 
     expect(find.text('Atletas'), findsOneWidget);
     expect(find.text('Records'), findsNothing);
-    expect(find.text('Buscar por correo exacto'), findsOneWidget);
+    expect(find.text('Buscar por correo exacto'), findsNothing);
   });
 
   testWidgets('athlete sees personal records and trainer relationship destination', (tester) async {

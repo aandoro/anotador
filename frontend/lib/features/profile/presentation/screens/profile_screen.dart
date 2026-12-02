@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/constants/api_endpoints.dart';
+import '../../../../core/network/api_client.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -16,11 +18,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
   late final TextEditingController _firstNameController;
   late final TextEditingController _lastNameController;
   late final TextEditingController _emailController;
+  late final TextEditingController _coachCodeController;
   final ImagePicker _picker = ImagePicker();
 
   String _initialFirstName = '';
   String _initialLastName = '';
   bool _initialized = false;
+  bool _linkingCoach = false;
 
   @override
   void initState() {
@@ -34,6 +38,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     _firstNameController = TextEditingController(text: _initialFirstName);
     _lastNameController = TextEditingController(text: _initialLastName);
     _emailController = TextEditingController(text: user?.email ?? '');
+    _coachCodeController = TextEditingController();
 
     _firstNameController.addListener(_onFieldChanged);
     _lastNameController.addListener(_onFieldChanged);
@@ -80,6 +85,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     _firstNameController.dispose();
     _lastNameController.dispose();
     _emailController.dispose();
+    _coachCodeController.dispose();
     super.dispose();
   }
 
@@ -192,6 +198,30 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
+  Future<void> _linkCoach() async {
+    final code = _coachCodeController.text.trim();
+    if (code.isEmpty || _linkingCoach) return;
+    setState(() => _linkingCoach = true);
+    try {
+      await context.read<ApiClient>().post(
+        ApiEndpoints.trainerLink,
+        body: {'coach_code': code},
+      );
+      _coachCodeController.clear();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Entrenador vinculado correctamente.')),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
+      }
+    } finally {
+      if (mounted) setState(() => _linkingCoach = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final authProvider = context.watch<AuthProvider>();
@@ -275,7 +305,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           child: Text(
                             switch (user?.role ?? 'athlete') {
                               'admin' => 'ADMIN',
-                              'trainer' => 'ENTRENADOR',
+                              'coach' => 'ENTRENADOR',
                               _ => 'ATLETA',
                             },
                             style: TextStyle(
@@ -330,6 +360,36 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           validator: (value) => (value == null || value.trim().isEmpty) ? 'Ingresa tu apellido' : null,
                         ),
                         const SizedBox(height: 28),
+                        if (user?.isAthlete == true) ...[
+                          TextFormField(
+                            controller: _coachCodeController,
+                            textCapitalization: TextCapitalization.characters,
+                            decoration: const InputDecoration(
+                              labelText: 'Código de entrenador',
+                              hintText: 'MIO-XXXXXXXX',
+                              prefixIcon: Icon(Icons.link),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.all(Radius.circular(12)),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          SizedBox(
+                            width: double.infinity,
+                            child: OutlinedButton.icon(
+                              onPressed: _linkingCoach ? null : _linkCoach,
+                              icon: _linkingCoach
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(strokeWidth: 2),
+                                    )
+                                  : const Icon(Icons.link),
+                              label: const Text('Vincular entrenador'),
+                            ),
+                          ),
+                          const SizedBox(height: 20),
+                        ],
 
                         ListenableBuilder(
                           listenable: Listenable.merge([_firstNameController, _lastNameController]),

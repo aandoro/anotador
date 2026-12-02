@@ -14,6 +14,7 @@ from app.repositories.personal_record_repository import (
     get_personal_record_repository,
 )
 from app.repositories.trainer_repository import TrainerRepository, get_trainer_repository
+from app.repositories.routine_repository import RoutineRepository, get_routine_repository
 from app.schemas.trainer import AthleteSummary, RelationshipResponse
 from app.schemas.user import UserProfileResponse
 from app.utils.email_sender import send_action_email
@@ -27,10 +28,12 @@ class TrainerService:
         repository: TrainerRepository = None,
         record_repository=None,
         auth_repository: AuthRepository = None,
+        routine_repository: RoutineRepository = None,
     ):
         self.repository = repository or get_trainer_repository()
         self.record_repository = record_repository or get_personal_record_repository()
         self.auth_repository = auth_repository or get_auth_repository()
+        self.routine_repository = routine_repository or get_routine_repository()
 
     @staticmethod
     def _require_role(user: UserProfileResponse, role: str) -> None:
@@ -51,7 +54,7 @@ class TrainerService:
         return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
 
     async def search(self, user: UserProfileResponse, query: str):
-        self._require_role(user, "trainer")
+        self._require_role(user, "coach")
         normalized_query = query.strip()
         if len(normalized_query) < 3:
             raise HTTPException(status_code=422, detail="Escribe al menos 3 letras para buscar")
@@ -84,7 +87,7 @@ class TrainerService:
         email: Optional[str] = None,
         athlete_id: Optional[str] = None,
     ):
-        self._require_role(user, "trainer")
+        self._require_role(user, "coach")
         if (email is None) == (athlete_id is None):
             raise HTTPException(status_code=422, detail="Indica un email o un atleta")
         profile = None
@@ -192,14 +195,14 @@ class TrainerService:
             raise HTTPException(status_code=409, detail="No se pudo aceptar la invitación") from exc
 
     async def list_athletes(self, user: UserProfileResponse):
-        if user.role not in {"trainer", "athlete"}:
+        if user.role not in {"coach", "athlete"}:
             raise HTTPException(status_code=403, detail="No tienes permisos para esta acción")
         relationships = await asyncio.to_thread(
             self.repository.list_relationships, user.id, user.role
         )
         response = []
         for relation in relationships:
-            other_id = relation["athlete_id"] if user.role == "trainer" else relation["trainer_id"]
+            other_id = relation["athlete_id"] if user.role == "coach" else relation["trainer_id"]
             profile = await asyncio.to_thread(self.repository.get_profile, other_id)
             if profile:
                 response.append({
@@ -217,16 +220,18 @@ class TrainerService:
         return response
 
     async def get_athlete_detail(self, user: UserProfileResponse, athlete_id: str):
-        self._require_role(user, "trainer")
+        self._require_role(user, "coach")
         if not await asyncio.to_thread(self.repository.has_active_relationship, athlete_id):
             raise HTTPException(status_code=404, detail="Atleta no encontrado")
-        relationships = await asyncio.to_thread(self.repository.list_relationships, user.id, "trainer")
+        relationships = await asyncio.to_thread(self.repository.list_relationships, user.id, "coach")
         if not any(item["athlete_id"] == athlete_id for item in relationships):
             raise HTTPException(status_code=404, detail="Atleta no encontrado")
         profile = await asyncio.to_thread(self.repository.get_profile, athlete_id)
         if not profile or profile.get("role") != "athlete":
             raise HTTPException(status_code=404, detail="Atleta no encontrado")
         records = await asyncio.to_thread(self.record_repository.list_by_user_id, athlete_id)
+        routine_model = await asyncio.to_thread(self.routine_repository.active_routine, athlete_id)
+        routine = routine_model.model_dump() if routine_model else None
         return {
             "athlete": AthleteSummary(
                 id=profile["id"],
@@ -235,7 +240,22 @@ class TrainerService:
                 profile_image_url=profile.get("profile_image_url"),
             ),
             "records": [record.model_dump() for record in records],
+            "routine": routine,
         }
+
+    async def link_by_code(self, user: UserProfileResponse, code: str):
+        self._require_role(user, "athlete")
+        normalized = code.strip().upper()
+        if not normalized:
+            raise HTTPException(status_code=422, detail="Ingresa un código de entrenador")
+        try:
+            return RelationshipResponse(**await asyncio.to_thread(
+                self.repository.link_athlete_by_code, user.id, normalized
+            ))
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail="No se pudo vincular el entrenador") from exc
 
     async def request_unlink(self, user: UserProfileResponse, relationship_id: str):
         relation = await asyncio.to_thread(self.repository.get_relationship, relationship_id)

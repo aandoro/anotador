@@ -1,0 +1,68 @@
+from typing import Any, Dict, Optional
+
+from app.core.supabase import get_supabase_admin_client, supabase_admin_client
+from app.models.routine import RoutineVersionModel
+
+
+class RoutineRepository:
+    """Persistence adapter for immutable routine versions."""
+
+    def __init__(self, admin_client=None):
+        self._admin_client = admin_client
+
+    @property
+    def client(self):
+        return self._admin_client or supabase_admin_client or get_supabase_admin_client()
+
+    def active_routine(self, athlete_id: str) -> Optional[RoutineVersionModel]:
+        result = (
+            self.client.table("routine_versions")
+            .select("*")
+            .eq("athlete_id", athlete_id)
+            .eq("is_active", True)
+            .limit(1)
+            .execute()
+        )
+        if not result.data:
+            return None
+        version = result.data[0]
+        exercises = (
+            self.client.table("routine_exercises")
+            .select("*")
+            .eq("routine_version_id", version["id"])
+            .order("day")
+            .order("sort_order")
+            .execute()
+        )
+        return RoutineVersionModel(**{**version, "exercises": exercises.data or []})
+
+    def activate_version(
+        self, athlete_id: str, created_by: str, exercises: list[dict]
+    ) -> RoutineVersionModel:
+        result = self.client.rpc(
+            "activate_routine_version",
+            {"p_athlete_id": athlete_id, "p_created_by": created_by, "p_exercises": exercises},
+        ).execute()
+        if not result.data:
+            raise RuntimeError("No se pudo activar la rutina")
+        version = result.data[0] if isinstance(result.data, list) else result.data
+        return RoutineVersionModel(**version)
+
+    def active_exercise_name(self, athlete_id: str, exercise_id: str) -> Optional[str]:
+        result = (
+            self.client.table("routine_exercises")
+            .select("id,exercise_name,routine_version_id,routine_versions!inner(athlete_id,is_active)")
+            .eq("id", exercise_id)
+            .eq("routine_versions.athlete_id", athlete_id)
+            .eq("routine_versions.is_active", True)
+            .limit(1)
+            .execute()
+        )
+        return result.data[0]["exercise_name"] if result.data else None
+
+
+routine_repository = RoutineRepository()
+
+
+def get_routine_repository() -> RoutineRepository:
+    return routine_repository

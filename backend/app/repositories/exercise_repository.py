@@ -45,7 +45,6 @@ class ExerciseRepository:
         clean_query = query.strip()
         if settings.USE_MOCK_AUTH:
             return self._filter_standard_catalog(clean_query, limit)
-
         try:
             res = (
                 self.admin_client.table("exercises")
@@ -61,6 +60,13 @@ class ExerciseRepository:
         except Exception:
             # Fallback defensivo ante base de datos pausada/inaccesible
             return self._filter_standard_catalog(clean_query, limit)
+
+    def list_catalog(self) -> List[ExerciseModel]:
+        """Return the persisted catalog without local/mock fallbacks."""
+        if settings.USE_MOCK_AUTH:
+            raise RuntimeError("El catálogo real de ejercicios no está disponible en modo mock")
+        res = self.admin_client.table("exercises").select("id,name").order("name").execute()
+        return [ExerciseModel(**row) for row in res.data or []]
 
     def create(self, name: str) -> ExerciseModel:
         """

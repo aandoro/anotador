@@ -1,5 +1,6 @@
--- Safe, repeatable migration for athlete/trainer relationships.
--- Back up/export public.profiles before applying this migration in production.
+-- Initial schema for athlete/trainer relationships.
+-- Existing installations should use the incremental scripts in migrations/.
+-- Back up/export public.profiles before applying this script to existing data.
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
 ALTER TABLE public.profiles

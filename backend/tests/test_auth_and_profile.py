@@ -19,7 +19,7 @@ MOCK_USER = UserProfileResponse(
     email="trainer.test@mio.app",
     first_name="Carlos",
     last_name="Entrenador",
-    role="trainer",
+    role="coach",
     profile_image_url=None,
     created_at=None,
     updated_at=None,
@@ -40,7 +40,7 @@ def test_get_me_with_mock_user():
         assert res.status_code == 200
         data = res.json()
         assert data["email"] == "trainer.test@mio.app"
-        assert data["role"] == "trainer"
+        assert data["role"] == "coach"
     finally:
         app.dependency_overrides.clear()
 

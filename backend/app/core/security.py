@@ -147,3 +147,15 @@ def require_admin_user(
             detail="Se requieren permisos de administrador para realizar esta acción",
         )
     return current_user
+
+
+def require_records_user(
+    current_user: UserProfileResponse = Depends(get_current_user),
+) -> UserProfileResponse:
+    """Keep the personal records/annotator API unavailable to coaches."""
+    if current_user.role == "coach":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Los entrenadores no tienen acceso al Anotador personal",
+        )
+    return current_user

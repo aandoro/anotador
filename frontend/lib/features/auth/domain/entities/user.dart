@@ -3,8 +3,9 @@ class User {
   final String email;
   final String firstName;
   final String lastName;
-  final String role; // 'admin' | 'trainer' | 'athlete'
+  final String role; // 'admin' | 'coach' | 'athlete'
   final String? profileImageUrl;
+  final String? coachCode;
 
   const User({
     required this.id,
@@ -13,10 +14,11 @@ class User {
     required this.lastName,
     required this.role,
     this.profileImageUrl,
+    this.coachCode,
   });
 
   String get fullName => '$firstName $lastName'.trim();
   bool get isAdmin => role == 'admin';
-  bool get isTrainer => role == 'trainer';
+  bool get isTrainer => role == 'coach';
   bool get isAthlete => role == 'athlete';
 }

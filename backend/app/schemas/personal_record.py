@@ -14,6 +14,7 @@ class PersonalRecordCreateRequest(BaseModel):
         None,
         description="ID opcional del ejercicio seleccionado del catálogo",
     )
+    routine_exercise_id: Optional[str] = Field(None, description="Ejercicio específico de la rutina activa")
     weight_kg: float = Field(
         ...,
         gt=0,
@@ -46,6 +47,7 @@ class PersonalRecordUpdateRequest(BaseModel):
         None,
         description="ID opcional del ejercicio seleccionado del catálogo",
     )
+    routine_exercise_id: Optional[str] = None
     weight_kg: Optional[float] = Field(
         None,
         gt=0,
@@ -72,6 +74,7 @@ class PersonalRecordResponse(BaseModel):
     user_id: str
     exercise_name: str
     exercise_id: Optional[str] = None
+    routine_exercise_id: Optional[str] = None
     weight_kg: float
     reps: int
     record_date: date

@@ -8,6 +8,7 @@ class UserModel extends User {
     required super.lastName,
     required super.role,
     super.profileImageUrl,
+    super.coachCode,
   });
 
   factory UserModel.fromJson(Map<String, dynamic> json) {
@@ -18,6 +19,7 @@ class UserModel extends User {
       lastName: json['last_name'] as String? ?? '',
       role: json['role'] as String? ?? 'athlete',
       profileImageUrl: json['profile_image_url'] as String?,
+      coachCode: json['coach_code'] as String?,
     );
   }
 
@@ -29,6 +31,7 @@ class UserModel extends User {
       'last_name': lastName,
       'role': role,
       'profile_image_url': profileImageUrl,
+      'coach_code': coachCode,
     };
   }
 
@@ -44,6 +47,7 @@ class UserModel extends User {
       lastName: lastName ?? this.lastName,
       role: role,
       profileImageUrl: profileImageUrl ?? this.profileImageUrl,
+      coachCode: coachCode,
     );
   }
 }

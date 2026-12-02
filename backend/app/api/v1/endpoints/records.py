@@ -1,6 +1,6 @@
 from typing import List
 from fastapi import APIRouter, Depends, status
-from app.core.security import get_current_user
+from app.core.security import require_records_user
 from app.schemas.user import UserProfileResponse
 from app.schemas.personal_record import (
     PersonalRecordCreateRequest,
@@ -22,7 +22,7 @@ router = APIRouter()
     status_code=status.HTTP_200_OK,
 )
 async def get_my_records_progression(
-    current_user: UserProfileResponse = Depends(get_current_user),
+    current_user: UserProfileResponse = Depends(require_records_user),
     service: PersonalRecordService = Depends(get_personal_record_service),
 ):
     """
@@ -34,7 +34,7 @@ async def get_my_records_progression(
 
 @router.get("", response_model=List[PersonalRecordResponse], status_code=status.HTTP_200_OK)
 async def get_my_records(
-    current_user: UserProfileResponse = Depends(get_current_user),
+    current_user: UserProfileResponse = Depends(require_records_user),
     service: PersonalRecordService = Depends(get_personal_record_service),
 ):
     """
@@ -47,7 +47,7 @@ async def get_my_records(
 @router.post("", response_model=PersonalRecordResponse, status_code=status.HTTP_201_CREATED)
 async def create_my_record(
     payload: PersonalRecordCreateRequest,
-    current_user: UserProfileResponse = Depends(get_current_user),
+    current_user: UserProfileResponse = Depends(require_records_user),
     service: PersonalRecordService = Depends(get_personal_record_service),
 ):
     """
@@ -65,7 +65,7 @@ async def create_my_record(
 async def update_my_record(
     record_id: str,
     payload: PersonalRecordUpdateRequest,
-    current_user: UserProfileResponse = Depends(get_current_user),
+    current_user: UserProfileResponse = Depends(require_records_user),
     service: PersonalRecordService = Depends(get_personal_record_service),
 ):
     """
@@ -81,7 +81,7 @@ async def update_my_record(
 )
 async def delete_my_record(
     record_id: str,
-    current_user: UserProfileResponse = Depends(get_current_user),
+    current_user: UserProfileResponse = Depends(require_records_user),
     service: PersonalRecordService = Depends(get_personal_record_service),
 ):
     """
