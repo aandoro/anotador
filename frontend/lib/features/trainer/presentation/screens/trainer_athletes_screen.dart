@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../../../../core/constants/api_endpoints.dart';
 import '../../../../core/network/api_client.dart';
+import '../../utils/routine_file_download.dart';
 
 class TrainerAthletesScreen extends StatefulWidget {
   final bool isTrainer;
@@ -170,10 +171,7 @@ class _AthleteDetailScreenState extends State<AthleteDetailScreen> {
               .firstMatch(disposition)
               ?.group(1) ??
           'rutina_atleta_${DateTime.now().toUtc().toIso8601String().substring(0, 10)}.xlsx';
-      await FilePicker.platform.saveFile(
-        fileName: filename,
-        bytes: Uint8List.fromList(response.bodyBytes),
-      );
+      await saveRoutineFile(Uint8List.fromList(response.bodyBytes), filename);
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
