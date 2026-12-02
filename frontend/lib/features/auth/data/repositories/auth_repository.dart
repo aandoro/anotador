@@ -1,3 +1,5 @@
+import 'package:supabase_flutter/supabase_flutter.dart';
+
 import '../../../../core/network/api_client.dart';
 import '../datasources/auth_local_datasource.dart';
 import '../datasources/auth_remote_datasource.dart';
@@ -7,12 +9,31 @@ class AuthRepository {
   final AuthRemoteDataSource remoteDataSource;
   final AuthLocalDataSource localDataSource;
   final ApiClient apiClient;
+  final SupabaseClient? supabaseClient;
 
   AuthRepository({
     required this.remoteDataSource,
     required this.localDataSource,
     required this.apiClient,
+    this.supabaseClient,
   });
+
+  Future<void> signInWithGoogle() async {
+    final client = supabaseClient;
+    if (client == null) {
+      throw StateError(
+        'Google Sign-In no está configurado. Define SUPABASE_URL y SUPABASE_ANON_KEY.',
+      );
+    }
+
+    final started = await client.auth.signInWithOAuth(
+      OAuthProvider.google,
+      redirectTo: Uri.base.origin,
+    );
+    if (!started) {
+      throw Exception('No se pudo iniciar el acceso con Google.');
+    }
+  }
 
   Future<UserModel> login(String email, String password) async {
     final data = await remoteDataSource.login(email, password);
@@ -90,6 +111,23 @@ class AuthRepository {
   }
 
   Future<UserModel?> restoreSession() async {
+    final supabaseSession = supabaseClient?.auth.currentSession;
+    if (supabaseSession != null) {
+      apiClient.setAuthToken(supabaseSession.accessToken);
+      try {
+        final user = await remoteDataSource.getProfile();
+        await localDataSource.saveSession(
+          token: supabaseSession.accessToken,
+          refreshToken: supabaseSession.refreshToken,
+          user: user,
+        );
+        return user;
+      } catch (_) {
+        apiClient.setAuthToken(null);
+        rethrow;
+      }
+    }
+
     final token = await localDataSource.getToken();
     final refreshToken = await localDataSource.getRefreshToken();
 
@@ -179,6 +217,9 @@ class AuthRepository {
   }
 
   Future<void> logout() async {
+    if (supabaseClient?.auth.currentSession != null) {
+      await supabaseClient!.auth.signOut();
+    }
     await localDataSource.clearSession();
     apiClient.setAuthToken(null);
   }

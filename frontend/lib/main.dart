@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'core/network/api_client.dart';
+import 'core/constants/supabase_config.dart';
 import 'core/theme/app_theme.dart';
 import 'features/auth/data/datasources/auth_local_datasource.dart';
 import 'features/auth/data/datasources/auth_remote_datasource.dart';
@@ -17,14 +19,24 @@ import 'features/dashboard/data/datasources/sponsor_remote_data_source.dart';
 import 'features/records/presentation/providers/records_provider.dart';
 import 'core/layout/app_shell.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  SupabaseClient? supabaseClient;
+  if (SupabaseConfig.isConfigured) {
+    await Supabase.initialize(
+      url: SupabaseConfig.url,
+      anonKey: SupabaseConfig.anonKey,
+    );
+    supabaseClient = Supabase.instance.client;
+  }
 
   final apiClient = ApiClient();
   final authRepository = AuthRepository(
     remoteDataSource: AuthRemoteDataSourceImpl(apiClient: apiClient),
     localDataSource: AuthLocalDataSourceImpl(),
     apiClient: apiClient,
+    supabaseClient: supabaseClient,
   );
   final exerciseDataSource = ExerciseRemoteDataSourceImpl(apiClient: apiClient);
   final personalRecordDataSource = PersonalRecordRemoteDataSourceImpl(apiClient: apiClient);

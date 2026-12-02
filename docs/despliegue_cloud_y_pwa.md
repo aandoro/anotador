@@ -81,8 +81,13 @@ Las variables de entorno **no se versionan**: se cargan en el panel de Render y 
 | Variable | Valor | Entornos |
 | --- | --- | --- |
 | `API_BASE_URL` | `https://<servicio>.onrender.com` | Production (y Preview si querés apuntar al mismo BE) |
+| `SUPABASE_URL` | Project URL de Supabase, `https://<project-ref>.supabase.co` | Production y Preview |
+| `SUPABASE_ANON_KEY` | Clave publicable (anon) del proyecto Supabase | Production y Preview |
 
 Sin `API_BASE_URL` el build **falla a propósito** para no publicar la app apuntando a `127.0.0.1`.
+El frontend necesita también `SUPABASE_URL` y `SUPABASE_ANON_KEY` para inicializar Supabase Auth. No uses `SUPABASE_SERVICE_ROLE_KEY` en Vercel.
+
+En Supabase → **Authentication → URL Configuration**, agregá como Redirect URLs los orígenes de Vercel y desarrollo local (por ejemplo, `http://localhost:3000`). El frontend redirige al origen actual al volver de Google.
 
 4. Deploy. La URL queda tipo `https://<proyecto>.vercel.app`.
 5. Volvé a Render y setea `BACKEND_CORS_ORIGINS` con esa URL (sin barra final). Redeploy del backend o “Manual Deploy” si hace falta.
@@ -114,8 +119,13 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 
 # Frontend (default API_BASE_URL = http://127.0.0.1:8000)
 cd frontend
-flutter run -d chrome --web-port=3000
+flutter run -d chrome --web-port=3000 \
+  --dart-define=SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co \
+  --dart-define=SUPABASE_ANON_KEY=YOUR_PUBLISHABLE_OR_ANON_KEY
 
 # Frontend apuntando al BE en Render
-flutter run -d chrome --web-port=3000 --dart-define=API_BASE_URL=https://mio-backend.onrender.com
+flutter run -d chrome --web-port=3000 \
+  --dart-define=API_BASE_URL=https://mio-backend.onrender.com \
+  --dart-define=SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co \
+  --dart-define=SUPABASE_ANON_KEY=YOUR_PUBLISHABLE_OR_ANON_KEY
 ```

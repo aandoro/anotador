@@ -39,6 +39,20 @@ flutter run -d windows
 ## Configuración de Red
 La URL base del backend se inyecta en compile-time con `--dart-define=API_BASE_URL=...` (ver `lib/core/constants/api_endpoints.dart`). Sin ese define, el default es `http://127.0.0.1:8000`.
 
+## Acceso con Google
+
+El frontend usa Supabase Auth para iniciar sesión o crear una cuenta con Google. Configurá `SUPABASE_URL` y `SUPABASE_ANON_KEY` con el Project URL y la clave publicable (anon) del proyecto; nunca uses la `service_role` en el frontend. En **Authentication → URL Configuration** de Supabase, agregá los orígenes locales y de producción como Redirect URLs permitidas.
+
+Para desarrollo web local:
+
+```bash
+flutter run -d chrome --web-port=3000 \
+  --dart-define=SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co \
+  --dart-define=SUPABASE_ANON_KEY=YOUR_PUBLISHABLE_OR_ANON_KEY
+```
+
+En Vercel, definí `SUPABASE_URL` y `SUPABASE_ANON_KEY` en Environment Variables junto con `API_BASE_URL`. El script de build las pasa a Flutter como `--dart-define`.
+
 ## Despliegue en Vercel
 1. Root Directory del proyecto: `frontend`.
 2. En el panel de Vercel, definir `API_BASE_URL` = URL pública del backend en Render (sin barra final).
