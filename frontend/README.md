@@ -43,6 +43,8 @@ La URL base del backend se inyecta en compile-time con `--dart-define=API_BASE_U
 
 El frontend usa Supabase Auth para iniciar sesión o crear una cuenta con Google. Configurá `SUPABASE_URL` y `SUPABASE_ANON_KEY` con el Project URL y la clave publicable (anon) del proyecto; nunca uses la `service_role` en el frontend. En **Authentication → URL Configuration** de Supabase, agregá los orígenes locales y de producción como Redirect URLs permitidas.
 
+El registro por email inicia sesión y abre el dashboard si Supabase devuelve una sesión. Si está activada la confirmación de email, la app confirma que la cuenta se creó y pide verificar el correo; no abre el dashboard hasta que el usuario pueda autenticarse.
+
 Para desarrollo web local:
 
 ```bash

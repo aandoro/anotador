@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../core/network/api_client.dart';
 import '../datasources/auth_local_datasource.dart';
 import '../datasources/auth_remote_datasource.dart';
+import '../models/registration_result.dart';
 import '../models/user_model.dart';
 
 class AuthRepository {
@@ -55,7 +56,7 @@ class AuthRepository {
     return user;
   }
 
-  Future<UserModel> register({
+  Future<RegistrationResult> register({
     required String email,
     required String password,
     required String firstName,
@@ -68,21 +69,26 @@ class AuthRepository {
       lastName: lastName,
     );
     final token = data['access_token'] as String?;
+    final user = UserModel.fromJson(data['user'] as Map<String, dynamic>);
     if (token == null || token.isEmpty) {
-      throw Exception(
-        data['message'] as String? ??
-            'Cuenta creada. Verifica tu correo y luego inicia sesión.',
+      return RegistrationResult(
+        status: RegistrationStatus.emailConfirmationRequired,
+        user: user,
+        message: data['message'] as String? ??
+            'Cuenta creada. Verifica tu correo para activar la cuenta.',
       );
     }
     final refreshToken = data['refresh_token'] as String?;
-    final user = UserModel.fromJson(data['user'] as Map<String, dynamic>);
     apiClient.setAuthToken(token);
     await localDataSource.saveSession(
       token: token,
       refreshToken: refreshToken,
       user: user,
     );
-    return user;
+    return RegistrationResult(
+      status: RegistrationStatus.authenticated,
+      user: user,
+    );
   }
 
   Future<UserModel?> completeEmailCallback(Uri uri) async {

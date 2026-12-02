@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import '../../data/models/registration_result.dart';
 import '../../data/models/user_model.dart';
 import '../../data/repositories/auth_repository.dart';
 
@@ -76,7 +77,7 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  Future<bool> register({
+  Future<RegistrationResult?> register({
     required String email,
     required String password,
     required String firstName,
@@ -87,21 +88,27 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      _currentUser = await _repository.register(
+      final result = await _repository.register(
         email: email.trim(),
         password: password,
         firstName: firstName.trim(),
         lastName: lastName.trim(),
       );
-      _status = AuthStatus.authenticated;
+      if (result.status == RegistrationStatus.authenticated) {
+        _currentUser = result.user;
+        _status = AuthStatus.authenticated;
+      } else {
+        _currentUser = null;
+        _status = AuthStatus.unauthenticated;
+      }
       _isActionLoading = false;
       notifyListeners();
-      return true;
+      return result;
     } catch (e) {
-      _errorMessage = e.toString();
+      _errorMessage = e.toString().replaceAll('Exception: ', '');
       _isActionLoading = false;
       notifyListeners();
-      return false;
+      return null;
     }
   }
 

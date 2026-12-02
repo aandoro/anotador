@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mio_app/core/network/api_client.dart';
 import 'package:mio_app/features/auth/data/datasources/auth_local_datasource.dart';
 import 'package:mio_app/features/auth/data/datasources/auth_remote_datasource.dart';
+import 'package:mio_app/features/auth/data/models/registration_result.dart';
 import 'package:mio_app/features/auth/data/models/user_model.dart';
 import 'package:mio_app/features/auth/data/repositories/auth_repository.dart';
 
@@ -181,35 +182,59 @@ void main() {
       expect(remoteDS.passedRefreshToken, isNull);
     });
 
-    test('no crea una sesión local si el registro espera confirmación por email', () async {
-      remoteDS.registerResponse = {
-        'user': {
-          'id': 'user-2',
-          'email': 'new@mio.app',
-          'first_name': 'New',
-          'last_name': 'User',
-          'role': 'athlete',
-        },
-        'message': 'Cuenta creada. Verifica tu correo y luego inicia sesión.',
-      };
+    test(
+      'considera exitoso el registro que espera confirmación por email sin iniciar sesión',
+      () async {
+        remoteDS.registerResponse = {
+          'user': {
+            'id': 'user-2',
+            'email': 'new@mio.app',
+            'first_name': 'New',
+            'last_name': 'User',
+            'role': 'athlete',
+          },
+          'message': 'Cuenta creada. Verifica tu correo y luego inicia sesión.',
+        };
 
-      await expectLater(
-        repository.register(
+        final result = await repository.register(
           email: 'new@mio.app',
           password: 'password',
           firstName: 'New',
           lastName: 'User',
-        ),
-        throwsA(
-          isA<Exception>().having(
-            (error) => error.toString(),
-            'message',
-            contains('Verifica tu correo'),
-          ),
-        ),
+        );
+
+        expect(result.status, RegistrationStatus.emailConfirmationRequired);
+        expect(result.message, contains('Verifica tu correo'));
+        expect(result.user.id, 'user-2');
+        expect(localDS.token, isNull);
+        expect(localDS.user, isNull);
+      },
+    );
+
+    test('guarda sesión al registrar una cuenta activa', () async {
+      remoteDS.registerResponse = {
+        'access_token': 'new_access_token',
+        'refresh_token': 'new_refresh_token',
+        'user': {
+          'id': 'user-3',
+          'email': 'active@mio.app',
+          'first_name': 'Active',
+          'last_name': 'User',
+          'role': 'athlete',
+        },
+      };
+
+      final result = await repository.register(
+        email: 'active@mio.app',
+        password: 'password',
+        firstName: 'Active',
+        lastName: 'User',
       );
-      expect(localDS.token, isNull);
-      expect(localDS.user, isNull);
+
+      expect(result.status, RegistrationStatus.authenticated);
+      expect(localDS.token, 'new_access_token');
+      expect(localDS.refreshToken, 'new_refresh_token');
+      expect(localDS.user?.email, 'active@mio.app');
     });
   });
 }

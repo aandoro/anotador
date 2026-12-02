@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/constants/app_colors.dart';
+import '../../data/models/registration_result.dart';
 import '../providers/auth_provider.dart';
 import '../widgets/google_logo_icon.dart';
 
@@ -32,15 +33,26 @@ class _RegisterScreenState extends State<RegisterScreen> {
     if (!_formKey.currentState!.validate()) return;
 
     final authProvider = context.read<AuthProvider>();
-    final success = await authProvider.register(
+    final result = await authProvider.register(
       email: _emailController.text,
       password: _passwordController.text,
       firstName: _firstNameController.text,
       lastName: _lastNameController.text,
     );
 
-    if (success && mounted) {
-      Navigator.pop(context); // Vuelve al wrapper que ya detectará autenticado
+    if (result?.status == RegistrationStatus.authenticated && mounted) {
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    } else if (result?.status == RegistrationStatus.emailConfirmationRequired &&
+        mounted) {
+      final message = result!.message ??
+          'Cuenta creada. Revisa tu correo para confirmar la dirección antes de iniciar sesión.';
+      Navigator.of(context).pop();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: AppColors.success,
+        ),
+      );
     } else if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
