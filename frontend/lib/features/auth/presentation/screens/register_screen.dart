@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../providers/auth_provider.dart';
+import '../widgets/google_logo_icon.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -95,7 +96,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
                       OutlinedButton.icon(
                         onPressed: authProvider.isActionLoading ? null : _signInWithGoogle,
-                        icon: const Icon(Icons.login),
+                        icon: const GoogleLogoIcon(),
                         label: const Text('Continuar con Google'),
                         style: OutlinedButton.styleFrom(
                           padding: const EdgeInsets.symmetric(vertical: 14),

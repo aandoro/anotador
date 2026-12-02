@@ -86,6 +86,10 @@ class AuthRepository {
   }
 
   Future<UserModel?> completeEmailCallback(Uri uri) async {
+    if (supabaseClient?.auth.currentSession != null) {
+      return restoreSession();
+    }
+
     final fragment = uri.fragment.isEmpty
         ? <String, String>{}
         : Uri.splitQueryString(uri.fragment);

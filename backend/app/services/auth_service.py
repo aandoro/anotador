@@ -12,6 +12,7 @@ from app.schemas.auth import (
     MessageResponse,
 )
 from app.schemas.user import UserProfileResponse
+from app.utils.auth_profile import profile_fields_from_auth_metadata
 
 logger = logging.getLogger(__name__)
 
@@ -146,13 +147,13 @@ class AuthService:
         profile = self.user_repo.get_profile_by_id(user.id)
         if not profile:
             meta = getattr(user, "user_metadata", {}) or {}
+            metadata_fields = profile_fields_from_auth_metadata(meta)
             fallback_profile = {
                 "id": user.id,
                 "email": getattr(user, "email", payload.email),
-                "first_name": meta.get("first_name") or "Usuario",
-                "last_name": meta.get("last_name") or "",
+                **metadata_fields,
+                "first_name": metadata_fields["first_name"] or "Usuario",
                 "role": "athlete",
-                "profile_image_url": meta.get("profile_image_url"),
             }
             profile = self.user_repo.upsert_profile(fallback_profile)
         return TokenResponse(
@@ -211,13 +212,13 @@ class AuthService:
         profile = self.user_repo.get_profile_by_id(user.id)
         if not profile:
             meta = getattr(user, "user_metadata", {}) or {}
+            metadata_fields = profile_fields_from_auth_metadata(meta)
             fallback_profile = {
                 "id": user.id,
                 "email": getattr(user, "email", ""),
-                "first_name": meta.get("first_name") or "Usuario",
-                "last_name": meta.get("last_name") or "",
+                **metadata_fields,
+                "first_name": metadata_fields["first_name"] or "Usuario",
                 "role": "athlete",
-                "profile_image_url": meta.get("profile_image_url"),
             }
             profile = self.user_repo.upsert_profile(fallback_profile)
         return TokenResponse(

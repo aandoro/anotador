@@ -7,6 +7,7 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from app.core.config import settings
 from app.core.supabase import supabase_admin_client, get_supabase_admin_client
 from app.schemas.user import UserProfileResponse
+from app.utils.auth_profile import profile_fields_from_auth_metadata
 
 security = HTTPBearer()
 logger = logging.getLogger(__name__)
@@ -67,26 +68,50 @@ async def get_current_user(
     user_repo = get_user_repository()
     profile = user_repo.get_profile_by_id(user_id)
 
-    if not profile:
+    needs_auth_metadata = (
+        profile is None
+        or not profile.first_name.strip()
+        or profile.first_name.strip().lower() == "usuario"
+        or not profile.last_name.strip()
+        or not profile.profile_image_url
+    )
+    if needs_auth_metadata:
         try:
             admin_client = supabase_admin_client or get_supabase_admin_client()
             auth_user_res = admin_client.auth.admin.get_user_by_id(user_id)
             user_obj = auth_user_res.user if hasattr(auth_user_res, "user") else auth_user_res
             meta = getattr(user_obj, "user_metadata", {}) or {}
-            fallback_profile = {
-                "id": user_id,
-                "email": getattr(user_obj, "email", payload.get("email", "")),
-                "first_name": meta.get("first_name") or "Usuario",
-                "last_name": meta.get("last_name") or "",
-                "role": "athlete",
-                "profile_image_url": meta.get("profile_image_url"),
-            }
-            profile = user_repo.upsert_profile(fallback_profile)
-        except Exception:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Perfil de usuario no encontrado en la base de datos",
-            )
+            metadata_fields = profile_fields_from_auth_metadata(meta)
+            if profile:
+                profile_data = profile.model_dump()
+                if (
+                    not profile.first_name.strip()
+                    or profile.first_name.strip().lower() == "usuario"
+                ):
+                    profile_data["first_name"] = (
+                        metadata_fields["first_name"] or profile.first_name
+                    )
+                if not profile.last_name.strip():
+                    profile_data["last_name"] = metadata_fields["last_name"]
+                if not profile.profile_image_url:
+                    profile_data["profile_image_url"] = metadata_fields["profile_image_url"]
+            else:
+                profile_data = {
+                    "id": user_id,
+                    "email": getattr(user_obj, "email", payload.get("email", "")),
+                    **metadata_fields,
+                    "first_name": metadata_fields["first_name"] or "Usuario",
+                    "role": "athlete",
+                }
+            profile = user_repo.upsert_profile(profile_data)
+        except Exception as exc:
+            if profile is None:
+                logger.exception("No se pudo crear el perfil de usuario")
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Perfil de usuario no encontrado en la base de datos",
+                ) from exc
+            logger.warning("No se pudo completar el perfil desde metadata de Auth: %s", exc)
 
     verified = False
     try:
