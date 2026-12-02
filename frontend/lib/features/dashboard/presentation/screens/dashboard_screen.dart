@@ -55,107 +55,109 @@ class _DashboardScreenState extends State<DashboardScreen> {
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.all(20.0),
             child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '¡Hola, ${user?.firstName ?? 'Usuario'}!',
-                style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.textPrimary,
-                    ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                user?.isTrainer == true
-                    ? 'Gestiona la relación con tus atletas desde la sección Atletas.'
-                    : 'Bienvenido a tu espacio de entrenamiento.',
-                style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                      color: AppColors.textSecondary,
-                    ),
-              ),
-              if (user?.isTrainer == true) ...[
-                const SizedBox(height: 18),
-                Card(
-                  child: ListTile(
-                    leading: const Icon(Icons.key_outlined, color: AppColors.primary),
-                    title: const Text('Tu código de entrenador'),
-                    subtitle: SelectableText(
-                      user?.coachCode ?? 'Código no disponible',
-                      style: Theme.of(context).textTheme.titleLarge,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '¡Hola, ${user?.firstName ?? 'Usuario'}!',
+                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.textPrimary,
+                      ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  user?.isTrainer == true
+                      ? 'Gestiona la relación con tus atletas desde la sección Atletas.'
+                      : 'Bienvenido a tu espacio de entrenamiento.',
+                  style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
+                ),
+                if (user?.isTrainer == true) ...[
+                  const SizedBox(height: 18),
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.key_outlined, color: AppColors.primary),
+                      title: const Text('Tu código de entrenador'),
+                      subtitle: SelectableText(
+                        user?.coachCode ?? 'Código no disponible',
+                        style: Theme.of(context).textTheme.titleLarge,
                       ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 12),
-                Text('Atletas vinculados (${_athletes.length})',
-                    style: Theme.of(context).textTheme.titleMedium),
-                if (_athletesError != null)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Text(
-                      'No se pudieron cargar los atletas: $_athletesError',
-                      style: TextStyle(color: Theme.of(context).colorScheme.error),
-                    ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Atletas vinculados (${_athletes.length})',
+                    style: Theme.of(context).textTheme.titleMedium,
                   ),
-                if (_athletes.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 8),
-                    child: Text('Comparte tu código para vincular atletas.'),
-                  )
-                else
-                  ..._athletes.map((athlete) => ListTile(
-                        leading: const CircleAvatar(child: Icon(Icons.person_outline)),
-                        title: Text('${athlete['first_name']} ${athlete['last_name']}'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: athlete['relationship_id'] is String
-                            ? () => Navigator.of(context).push(
-                                  MaterialPageRoute(
-                                    builder: (_) => AthleteDetailScreen(
-                                      athleteId: athlete['id'] as String,
-                                      relationshipId: athlete['relationship_id'] as String,
+                  if (_athletesError != null)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Text(
+                        'No se pudieron cargar los atletas: $_athletesError',
+                        style: TextStyle(color: Theme.of(context).colorScheme.error),
+                      ),
+                    ),
+                  if (_athletesError == null && _athletes.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 8),
+                      child: Text('Comparte tu código para vincular atletas.'),
+                    )
+                  else
+                    ..._athletes.map((athlete) => ListTile(
+                          leading: const CircleAvatar(child: Icon(Icons.person_outline)),
+                          title: Text('${athlete['first_name']} ${athlete['last_name']}'),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: athlete['relationship_id'] is String
+                              ? () => Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (_) => AthleteDetailScreen(
+                                        athleteId: athlete['id'] as String,
+                                        relationshipId: athlete['relationship_id'] as String,
+                                      ),
                                     ),
-                                  ),
-                                )
-                            : null,
-                      )),
-              ],
-              const SizedBox(height: 24),
-              Card(
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                child: Padding(
-                  padding: const EdgeInsets.all(20.0),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.info_outline, color: AppColors.primary, size: 32),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Panel en construcción',
-                              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Próximamente podrás ver estadísticas detalladas de tus atletas y entrenamientos.',
-                              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                                    color: AppColors.textSecondary,
-                                  ),
-                            ),
-                          ],
+                                  )
+                              : null,
+                        )),
+                ],
+                const SizedBox(height: 24),
+                Card(
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  child: Padding(
+                    padding: const EdgeInsets.all(20.0),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.info_outline, color: AppColors.primary, size: 32),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Panel en construcción',
+                                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Próximamente podrás ver estadísticas detalladas de tus atletas y entrenamientos.',
+                                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                      color: AppColors.textSecondary,
+                                    ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              SponsorCardLoader(
-                dataSource: context.read<SponsorRemoteDataSource>(),
-              ),
-            ],
+                SponsorCardLoader(
+                  dataSource: context.read<SponsorRemoteDataSource>(),
+                ),
+              ],
+            ),
           ),
         ),
       ),
