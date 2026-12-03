@@ -9,7 +9,7 @@ class HealthStatusResponse(BaseModel):
     )
     project_name: str = Field(
         description="Official name of the service",
-        examples=["Mio API"],
+        examples=["ForgiaLab API"],
     )
     environment: str = Field(
         description="Operational environment",

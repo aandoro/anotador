@@ -332,7 +332,7 @@ class _AddRecordModalState extends State<AddRecordModal> {
                           border: Border.all(color: AppColors.primary.withValues(alpha: 0.3)),
                           boxShadow: [
                             BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.06),
+                              color: Theme.of(context).shadowColor.withValues(alpha: 0.16),
                               blurRadius: 8,
                               offset: const Offset(0, 4),
                             ),
@@ -470,7 +470,7 @@ class _AddRecordModalState extends State<AddRecordModal> {
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
                         decoration: BoxDecoration(
-                          border: Border.all(color: Colors.grey.shade400),
+                          border: Border.all(color: AppColors.outline),
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Row(
@@ -501,7 +501,7 @@ class _AddRecordModalState extends State<AddRecordModal> {
                               ],
                             ),
                             const Spacer(),
-                            const Icon(Icons.edit_calendar, size: 18, color: Colors.grey),
+                            const Icon(Icons.edit_calendar, size: 18, color: AppColors.textSecondary),
                           ],
                         ),
                       ),
@@ -542,7 +542,7 @@ class _AddRecordModalState extends State<AddRecordModal> {
                               width: 20,
                               child: CircularProgressIndicator(
                                 strokeWidth: 2,
-                                color: Colors.white,
+                                color: AppColors.onPrimary,
                               ),
                             )
                           : Text(

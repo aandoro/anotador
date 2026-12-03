@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mio_app/features/records/data/models/personal_record_model.dart';
+import 'package:forgialab_app/features/records/data/models/personal_record_model.dart';
 
 void main() {
   test('personal record preserves its optional routine exercise reference', () {

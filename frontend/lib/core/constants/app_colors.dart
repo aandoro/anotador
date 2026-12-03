@@ -3,14 +3,24 @@ import 'package:flutter/material.dart';
 class AppColors {
   AppColors._();
 
-  static const Color primary = Color(0xFF1E88E5);
-  static const Color primaryDark = Color(0xFF0D47A1);
-  static const Color secondary = Color(0xFF26A69A);
-  static const Color background = Color(0xFFF5F7FB);
-  static const Color surface = Colors.white;
-  static const Color textPrimary = Color(0xFF212121);
-  static const Color textSecondary = Color(0xFF757575);
-  static const Color success = Color(0xFF43A047);
-  static const Color error = Color(0xFFE53935);
-  static const Color cardBorder = Color(0xFFE0E0E0);
+  static const Color background = Color(0xFF182B26);
+  static const Color surface = Color(0xFF223A34);
+  static const Color surfaceVariant = Color(0xFF2F4D45);
+  static const Color primary = Color(0xFFE6B87D);
+  static const Color onPrimary = background;
+  static const Color secondary = Color(0xFF6EE7B7);
+  static const Color onSecondary = background;
+  static const Color textPrimary = Color(0xFFF4F5F0);
+  static const Color textSecondary = Color(0xFF9FB3AD);
+  static const Color outline = Color(0xFF2F4D45);
+  static const Color error = Color(0xFFF87171);
+
+  static const Color onBackground = textPrimary;
+  static const Color onSurface = textPrimary;
+  static const Color onSurfaceVariant = textSecondary;
+  static const Color dividerColor = outline;
+  static const Color cardColor = surface;
+  static const Color primaryDark = onPrimary;
+  static const Color success = secondary;
+  static const Color cardBorder = outline;
 }

@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
-import 'package:mio_app/core/layout/app_shell.dart';
-import 'package:mio_app/core/network/api_client.dart';
-import 'package:mio_app/features/auth/data/models/user_model.dart';
-import 'package:mio_app/features/auth/data/repositories/auth_repository.dart';
-import 'package:mio_app/features/auth/presentation/providers/auth_provider.dart';
-import 'package:mio_app/features/dashboard/data/datasources/sponsor_remote_data_source.dart';
-import 'package:mio_app/features/dashboard/domain/entities/sponsor.dart';
+import 'package:forgialab_app/core/layout/app_shell.dart';
+import 'package:forgialab_app/core/network/api_client.dart';
+import 'package:forgialab_app/features/auth/data/models/user_model.dart';
+import 'package:forgialab_app/features/auth/data/repositories/auth_repository.dart';
+import 'package:forgialab_app/features/auth/presentation/providers/auth_provider.dart';
+import 'package:forgialab_app/features/dashboard/data/datasources/sponsor_remote_data_source.dart';
+import 'package:forgialab_app/features/dashboard/domain/entities/sponsor.dart';
 
 class _UnusedAuthRepository implements AuthRepository {
   @override

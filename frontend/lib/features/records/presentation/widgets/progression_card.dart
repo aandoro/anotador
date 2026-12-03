@@ -51,7 +51,7 @@ class _ProgressionCardState extends State<ProgressionCard> {
     return Card(
       margin: const EdgeInsets.only(bottom: 16.0),
       elevation: 2,
-      shadowColor: Colors.black.withValues(alpha: 0.05),
+      shadowColor: Theme.of(context).shadowColor.withValues(alpha: 0.16),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
         side: BorderSide(color: AppColors.cardBorder.withValues(alpha: 0.7)),
@@ -134,11 +134,11 @@ class _ProgressionCardState extends State<ProgressionCard> {
                       },
                       selectedColor: AppColors.primary,
                       labelStyle: TextStyle(
-                        color: isSelected ? Colors.white : AppColors.textPrimary,
+                        color: isSelected ? AppColors.onPrimary : AppColors.textPrimary,
                         fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
                         fontSize: 12.5,
                       ),
-                      backgroundColor: Colors.grey.withValues(alpha: 0.1),
+                      backgroundColor: AppColors.surfaceVariant,
                       padding: const EdgeInsets.symmetric(horizontal: 4),
                     );
                   }),
@@ -188,7 +188,7 @@ class _ProgressionCardState extends State<ProgressionCard> {
                               ? AppColors.success.withValues(alpha: 0.12)
                               : (selectedGroup.deltaKg! < 0
                                   ? AppColors.error.withValues(alpha: 0.12)
-                                  : Colors.grey.withValues(alpha: 0.12)),
+                                  : AppColors.surfaceVariant),
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Row(

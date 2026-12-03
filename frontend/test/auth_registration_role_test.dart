@@ -3,8 +3,8 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:mio_app/core/network/api_client.dart';
-import 'package:mio_app/features/auth/data/datasources/auth_remote_datasource.dart';
+import 'package:forgialab_app/core/network/api_client.dart';
+import 'package:forgialab_app/features/auth/data/datasources/auth_remote_datasource.dart';
 
 void main() {
   test('public registration request does not send a role field', () async {

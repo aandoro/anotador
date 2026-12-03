@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mio_app/features/records/domain/entities/progression_group.dart';
-import 'package:mio_app/features/records/presentation/widgets/one_rep_max_modal.dart';
-import 'package:mio_app/features/records/presentation/widgets/progression_card.dart';
+import 'package:forgialab_app/features/records/domain/entities/progression_group.dart';
+import 'package:forgialab_app/features/records/presentation/widgets/one_rep_max_modal.dart';
+import 'package:forgialab_app/features/records/presentation/widgets/progression_card.dart';
 
 void main() {
   final group1RM = ProgressionGroup(

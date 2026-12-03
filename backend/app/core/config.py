@@ -5,7 +5,7 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    PROJECT_NAME: str = "Mio API"
+    PROJECT_NAME: str = "ForgiaLab API"
     ENVIRONMENT: str = "development"
     API_V1_STR: str = "/api/v1"
     VERSION: str = "0.1.0"

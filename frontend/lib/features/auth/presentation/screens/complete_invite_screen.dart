@@ -84,7 +84,7 @@ class _CompleteInviteScreenState extends State<CompleteInviteScreen> {
                       ),
                       const SizedBox(height: 12),
                       Text(
-                        'Ya casi estás en Mio',
+                        'Ya casi estás en ForgiaLab',
                         textAlign: TextAlign.center,
                         style: Theme.of(context).textTheme.headlineSmall,
                       ),

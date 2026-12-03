@@ -1,6 +1,6 @@
-# Mio App - Frontend Flutter
+# ForgiaLab - Frontend Flutter
 
-Aplicación cliente en Flutter para la plataforma **Mio**, estructurada bajo Clean Architecture (Domain, Data, Presentation) y Material 3.
+Aplicación cliente en Flutter para **ForgiaLab**, estructurada bajo Clean Architecture (Domain, Data, Presentation) y Material 3.
 
 ## Prerrequisitos
 - Flutter SDK (versión >= 3.0.0)

@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mio_app/core/constants/api_endpoints.dart';
+import 'package:forgialab_app/core/constants/api_endpoints.dart';
 
 void main() {
   group('ApiEndpoints.normalizeBaseUrl', () {

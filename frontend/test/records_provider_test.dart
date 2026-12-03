@@ -1,15 +1,15 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mio_app/core/utils/date_format_utils.dart';
-import 'package:mio_app/core/utils/measurement_format_utils.dart';
-import 'package:mio_app/core/utils/exercise_ui_helper.dart';
-import 'package:mio_app/features/records/data/datasources/exercise_remote_datasource.dart';
-import 'package:mio_app/features/records/data/datasources/personal_record_remote_datasource.dart';
-import 'package:mio_app/features/records/data/models/personal_record_model.dart';
-import 'package:mio_app/features/records/data/models/progression_group_model.dart';
-import 'package:mio_app/features/records/domain/entities/exercise.dart';
-import 'package:mio_app/features/records/domain/entities/personal_record.dart';
-import 'package:mio_app/features/records/domain/entities/progression_group.dart';
-import 'package:mio_app/features/records/presentation/providers/records_provider.dart';
+import 'package:forgialab_app/core/utils/date_format_utils.dart';
+import 'package:forgialab_app/core/utils/measurement_format_utils.dart';
+import 'package:forgialab_app/core/utils/exercise_ui_helper.dart';
+import 'package:forgialab_app/features/records/data/datasources/exercise_remote_datasource.dart';
+import 'package:forgialab_app/features/records/data/datasources/personal_record_remote_datasource.dart';
+import 'package:forgialab_app/features/records/data/models/personal_record_model.dart';
+import 'package:forgialab_app/features/records/data/models/progression_group_model.dart';
+import 'package:forgialab_app/features/records/domain/entities/exercise.dart';
+import 'package:forgialab_app/features/records/domain/entities/personal_record.dart';
+import 'package:forgialab_app/features/records/domain/entities/progression_group.dart';
+import 'package:forgialab_app/features/records/presentation/providers/records_provider.dart';
 
 class FakeExerciseRemoteDataSource implements ExerciseRemoteDataSource {
   int callsCount = 0;

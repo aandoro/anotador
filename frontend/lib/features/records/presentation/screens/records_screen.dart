@@ -110,7 +110,7 @@ class _RecordsScreenContentState extends State<_RecordsScreenContent> {
                   ElevatedButton(
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.error,
-                      foregroundColor: Colors.white,
+                      foregroundColor: AppColors.onPrimary,
                     ),
                     onPressed: isDeleting
                         ? null
@@ -129,7 +129,7 @@ class _RecordsScreenContentState extends State<_RecordsScreenContent> {
                             height: 18,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
-                              color: Colors.white,
+                              color: AppColors.onPrimary,
                             ),
                           )
                         : const Text('Eliminar'),
@@ -186,11 +186,11 @@ class _RecordsScreenContentState extends State<_RecordsScreenContent> {
             ),
           ],
           bottom: TabBar(
-            indicatorColor: AppColors.surface,
+            indicatorColor: AppColors.secondary,
             indicatorWeight: 3,
-            labelColor: AppColors.surface,
+            labelColor: AppColors.secondary,
             labelStyle: const TextStyle(fontWeight: FontWeight.bold),
-            unselectedLabelColor: AppColors.background.withValues(alpha: 0.72),
+            unselectedLabelColor: AppColors.textSecondary,
             unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.normal),
             tabs: const [
               Tab(

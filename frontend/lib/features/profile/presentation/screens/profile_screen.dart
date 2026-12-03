@@ -226,6 +226,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Widget build(BuildContext context) {
     final authProvider = context.watch<AuthProvider>();
     final user = authProvider.currentUser;
+    final roleColor = user?.isAdmin == true ? AppColors.primary : AppColors.secondary;
 
     return Scaffold(
       appBar: AppBar(
@@ -284,7 +285,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   color: AppColors.primary,
                                   shape: BoxShape.circle,
                                 ),
-                                child: const Icon(Icons.camera_alt, color: Colors.white, size: 20),
+                                child: const Icon(Icons.camera_alt, color: AppColors.onPrimary, size: 20),
                               ),
                             ),
                           ],
@@ -295,10 +296,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                           decoration: BoxDecoration(
-                            color: user?.isAdmin == true ? Colors.deepPurple.shade50 : Colors.teal.shade50,
+                            color: roleColor.withValues(alpha: 0.15),
                             borderRadius: BorderRadius.circular(20),
                             border: Border.all(
-                              color: user?.isAdmin == true ? Colors.deepPurple : Colors.teal,
+                              color: roleColor,
                               width: 1.2,
                             ),
                           ),
@@ -311,7 +312,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.bold,
-                              color: user?.isAdmin == true ? Colors.deepPurple : Colors.teal,
+                              color: roleColor,
                             ),
                           ),
                         ),
@@ -327,7 +328,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             helperText: 'El correo electrónico no puede ser modificado.',
                             helperStyle: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
                             filled: true,
-                            fillColor: Colors.grey.shade100,
+                            fillColor: AppColors.surfaceVariant,
                             border: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
                           ),
                         ),
@@ -403,7 +404,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                     ? const SizedBox(
                                         height: 18,
                                         width: 18,
-                                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                        child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.onPrimary),
                                       )
                                     : const Icon(Icons.save_outlined),
                                 label: const Text('Guardar Cambios', style: TextStyle(fontSize: 16)),

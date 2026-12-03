@@ -33,9 +33,9 @@ class ProgressionChart extends StatelessWidget {
         height: height,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         decoration: BoxDecoration(
-          color: AppColors.primary.withValues(alpha: 0.04),
+          color: AppColors.secondary.withValues(alpha: 0.04),
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.primary.withValues(alpha: 0.15)),
+          border: Border.all(color: AppColors.secondary.withValues(alpha: 0.15)),
         ),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -47,9 +47,9 @@ class ProgressionChart extends StatelessWidget {
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: AppColors.primary.withValues(alpha: 0.15),
+                    color: AppColors.secondary.withValues(alpha: 0.15),
                   ),
-                  child: const Icon(Icons.flag, color: AppColors.primary, size: 24),
+                  child: const Icon(Icons.flag, color: AppColors.secondary, size: 24),
                 ),
                 const SizedBox(width: 12),
                 Column(
@@ -163,8 +163,8 @@ class _ProgressionChartPainter extends CustomPainter {
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
         colors: [
-          AppColors.primary.withValues(alpha: 0.25),
-          AppColors.primary.withValues(alpha: 0.02),
+          AppColors.secondary.withValues(alpha: 0.25),
+          AppColors.secondary.withValues(alpha: 0.02),
         ],
       ).createShader(Rect.fromLTWH(paddingLeft, paddingTop, chartWidth, chartHeight));
 
@@ -178,7 +178,7 @@ class _ProgressionChartPainter extends CustomPainter {
     }
 
     final linePaint = Paint()
-      ..color = AppColors.primary
+      ..color = AppColors.secondary
       ..style = PaintingStyle.stroke
       ..strokeWidth = 3.0
       ..strokeCap = StrokeCap.round
@@ -188,11 +188,11 @@ class _ProgressionChartPainter extends CustomPainter {
 
     // Dibujar puntos y etiquetas de valor/fecha
     final dotOuterPaint = Paint()
-      ..color = Colors.white
+      ..color = AppColors.textPrimary
       ..style = PaintingStyle.fill;
 
     final dotInnerPaint = Paint()
-      ..color = AppColors.primary
+      ..color = AppColors.secondary
       ..style = PaintingStyle.fill;
 
     final textPainter = TextPainter(textDirection: TextDirection.ltr);
@@ -201,7 +201,7 @@ class _ProgressionChartPainter extends CustomPainter {
       final offset = offsets[i];
       final point = points[i];
 
-      // Círculo blanco exterior y azul interior
+      // Círculo exterior y marcador de progreso interior
       canvas.drawCircle(offset, 6.0, dotOuterPaint);
       canvas.drawCircle(offset, 4.0, dotInnerPaint);
 
@@ -210,7 +210,7 @@ class _ProgressionChartPainter extends CustomPainter {
       textPainter.text = TextSpan(
         text: point.weightDisplay,
         style: TextStyle(
-          color: isMax ? AppColors.primaryDark : AppColors.textPrimary,
+          color: isMax ? AppColors.secondary : AppColors.textPrimary,
           fontSize: isMax ? 11.5 : 10.5,
           fontWeight: isMax ? FontWeight.bold : FontWeight.w500,
         ),

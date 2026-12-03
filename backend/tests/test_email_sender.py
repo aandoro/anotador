@@ -14,7 +14,7 @@ class FakeResponse:
 
 def configure_resend(monkeypatch):
     monkeypatch.setattr(settings, "RESEND_API_KEY", "re_test_secret")
-    monkeypatch.setattr(settings, "RESEND_FROM_EMAIL", "Mio <noreply@example.test>")
+    monkeypatch.setattr(settings, "RESEND_FROM_EMAIL", "ForgiaLab <noreply@example.test>")
     monkeypatch.setattr(
         settings, "FRONTEND_AUTH_CALLBACK_URL", "https://app.example.test/auth"
     )
@@ -38,7 +38,8 @@ def test_sends_mail_using_resend_http_api(monkeypatch):
     url, request = calls[0]
     assert url == "https://api.resend.com/emails"
     assert request["headers"]["Authorization"] == "Bearer re_test_secret"
-    assert request["json"]["from"] == "Mio <noreply@example.test>"
+    assert request["json"]["from"] == "ForgiaLab <noreply@example.test>"
+    assert "ForgiaLab" in request["json"]["html"]
     assert request["json"]["to"] == ["athlete@example.test"]
     assert request["json"]["subject"] == "Invitation"
     assert request["json"]["text"] == "Click the link"

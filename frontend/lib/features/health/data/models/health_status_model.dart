@@ -11,7 +11,7 @@ class HealthStatusModel extends HealthStatus {
   factory HealthStatusModel.fromJson(Map<String, dynamic> json) {
     return HealthStatusModel(
       status: json['status'] as String? ?? 'unknown',
-      projectName: json['project_name'] as String? ?? 'Mio API',
+      projectName: json['project_name'] as String? ?? 'ForgiaLab API',
       environment: json['environment'] as String? ?? 'unknown',
       version: json['version'] as String? ?? '0.0.0',
     );

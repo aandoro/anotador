@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mio_app/features/records/data/datasources/exercise_remote_datasource.dart';
-import 'package:mio_app/features/records/data/datasources/personal_record_remote_datasource.dart';
-import 'package:mio_app/features/records/domain/entities/exercise.dart';
-import 'package:mio_app/features/records/domain/entities/personal_record.dart';
-import 'package:mio_app/features/records/domain/entities/progression_group.dart';
-import 'package:mio_app/features/records/presentation/providers/records_provider.dart';
-import 'package:mio_app/features/records/presentation/screens/records_screen.dart';
+import 'package:forgialab_app/features/records/data/datasources/exercise_remote_datasource.dart';
+import 'package:forgialab_app/features/records/data/datasources/personal_record_remote_datasource.dart';
+import 'package:forgialab_app/features/records/domain/entities/exercise.dart';
+import 'package:forgialab_app/features/records/domain/entities/personal_record.dart';
+import 'package:forgialab_app/features/records/domain/entities/progression_group.dart';
+import 'package:forgialab_app/features/records/presentation/providers/records_provider.dart';
+import 'package:forgialab_app/features/records/presentation/screens/records_screen.dart';
 import 'package:provider/provider.dart';
 
 class MockExerciseDataSource implements ExerciseRemoteDataSource {

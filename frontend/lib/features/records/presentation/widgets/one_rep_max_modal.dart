@@ -154,11 +154,11 @@ class _OneRepMaxModalState extends State<OneRepMaxModal> {
                     },
                     selectedColor: AppColors.primary,
                     labelStyle: TextStyle(
-                      color: _step == 5 ? Colors.white : AppColors.textPrimary,
+                      color: _step == 5 ? AppColors.onPrimary : AppColors.textPrimary,
                       fontWeight: _step == 5 ? FontWeight.bold : FontWeight.normal,
                       fontSize: 12,
                     ),
-                    backgroundColor: Colors.grey.withValues(alpha: 0.1),
+                    backgroundColor: AppColors.surfaceVariant,
                     padding: const EdgeInsets.symmetric(horizontal: 4),
                   ),
                   const SizedBox(width: 8),
@@ -173,11 +173,11 @@ class _OneRepMaxModalState extends State<OneRepMaxModal> {
                     },
                     selectedColor: AppColors.primary,
                     labelStyle: TextStyle(
-                      color: _step == 10 ? Colors.white : AppColors.textPrimary,
+                      color: _step == 10 ? AppColors.onPrimary : AppColors.textPrimary,
                       fontWeight: _step == 10 ? FontWeight.bold : FontWeight.normal,
                       fontSize: 12,
                     ),
-                    backgroundColor: Colors.grey.withValues(alpha: 0.1),
+                    backgroundColor: AppColors.surfaceVariant,
                     padding: const EdgeInsets.symmetric(horizontal: 4),
                   ),
                 ],
@@ -246,7 +246,7 @@ class _OneRepMaxModalState extends State<OneRepMaxModal> {
                   Color badgeText;
                   if (is100) {
                     badgeBg = AppColors.primary;
-                    badgeText = Colors.white;
+                    badgeText = AppColors.onPrimary;
                   } else if (pct >= 85) {
                     badgeBg = AppColors.primary.withValues(alpha: 0.15);
                     badgeText = AppColors.primaryDark;
@@ -254,7 +254,7 @@ class _OneRepMaxModalState extends State<OneRepMaxModal> {
                     badgeBg = AppColors.secondary.withValues(alpha: 0.15);
                     badgeText = AppColors.secondary;
                   } else {
-                    badgeBg = Colors.grey.withValues(alpha: 0.12);
+                    badgeBg = AppColors.surfaceVariant;
                     badgeText = AppColors.textSecondary;
                   }
 

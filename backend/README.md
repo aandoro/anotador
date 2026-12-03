@@ -1,6 +1,6 @@
-# Mio API - Backend
+# ForgiaLab API - Backend
 
-Backend en FastAPI para el proyecto **Mio**, estructurado modularmente con tipado estricto, esquemas Pydantic v2 y configuración por entornos.
+Backend en FastAPI para **ForgiaLab**, estructurado modularmente con tipado estricto, esquemas Pydantic v2 y configuración por entornos.
 
 ## Prerrequisitos
 - Python 3.10 o superior (recomendado 3.11+)

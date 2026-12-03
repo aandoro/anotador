@@ -1,16 +1,16 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mio_app/core/constants/app_colors.dart';
-import 'package:mio_app/core/theme/app_theme.dart';
-import 'package:mio_app/features/records/data/datasources/exercise_remote_datasource.dart';
-import 'package:mio_app/features/records/data/datasources/personal_record_remote_datasource.dart';
-import 'package:mio_app/features/records/domain/entities/exercise.dart';
-import 'package:mio_app/features/records/domain/entities/personal_record.dart';
-import 'package:mio_app/features/records/domain/entities/progression_group.dart';
-import 'package:mio_app/features/records/presentation/providers/records_provider.dart';
-import 'package:mio_app/features/records/presentation/screens/records_screen.dart';
-import 'package:mio_app/features/records/presentation/widgets/add_record_modal.dart';
+import 'package:forgialab_app/core/constants/app_colors.dart';
+import 'package:forgialab_app/core/theme/app_theme.dart';
+import 'package:forgialab_app/features/records/data/datasources/exercise_remote_datasource.dart';
+import 'package:forgialab_app/features/records/data/datasources/personal_record_remote_datasource.dart';
+import 'package:forgialab_app/features/records/domain/entities/exercise.dart';
+import 'package:forgialab_app/features/records/domain/entities/personal_record.dart';
+import 'package:forgialab_app/features/records/domain/entities/progression_group.dart';
+import 'package:forgialab_app/features/records/presentation/providers/records_provider.dart';
+import 'package:forgialab_app/features/records/presentation/screens/records_screen.dart';
+import 'package:forgialab_app/features/records/presentation/widgets/add_record_modal.dart';
 import 'package:provider/provider.dart';
 
 class DelayedExerciseDataSource implements ExerciseRemoteDataSource {
@@ -75,7 +75,7 @@ void main() {
         ChangeNotifierProvider.value(
           value: provider,
           child: MaterialApp(
-            theme: AppTheme.lightTheme,
+            theme: AppTheme.darkTheme,
             home: Scaffold(
               body: AddRecordModal(recordToEdit: existingRecord),
             ),
@@ -133,7 +133,7 @@ void main() {
         ChangeNotifierProvider.value(
           value: provider,
           child: MaterialApp(
-            theme: AppTheme.lightTheme,
+            theme: AppTheme.darkTheme,
             home: const RecordsScreen(),
           ),
         ),
@@ -185,7 +185,7 @@ void main() {
         ChangeNotifierProvider.value(
           value: provider,
           child: MaterialApp(
-            theme: AppTheme.lightTheme,
+            theme: AppTheme.darkTheme,
             home: const RecordsScreen(),
           ),
         ),

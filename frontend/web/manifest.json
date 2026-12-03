@@ -1,11 +1,11 @@
 {
-    "name": "Mio Training",
-    "short_name": "Mio",
+    "name": "ForgiaLab",
+    "short_name": "ForgiaLab",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#F5F7FB",
-    "theme_color": "#1E88E5",
-    "description": "Mio Training - Registro y Seguimiento de Progresión de Fuerza",
+    "background_color": "#182B26",
+    "theme_color": "#182B26",
+    "description": "ForgiaLab - Registro y seguimiento de progresión de fuerza",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

@@ -2,11 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:mio_app/core/network/api_client.dart';
-import 'package:mio_app/features/dashboard/data/datasources/sponsor_remote_data_source.dart';
-import 'package:mio_app/features/dashboard/data/models/sponsor_model.dart';
-import 'package:mio_app/features/dashboard/domain/entities/sponsor.dart';
-import 'package:mio_app/features/dashboard/presentation/widgets/sponsor_card.dart';
+import 'package:forgialab_app/core/network/api_client.dart';
+import 'package:forgialab_app/features/dashboard/data/datasources/sponsor_remote_data_source.dart';
+import 'package:forgialab_app/features/dashboard/data/models/sponsor_model.dart';
+import 'package:forgialab_app/features/dashboard/domain/entities/sponsor.dart';
+import 'package:forgialab_app/features/dashboard/presentation/widgets/sponsor_card.dart';
 
 const sponsorJson = {
   'id': 'f34d2f3e-83d6-4dda-a3d3-37a2ce70be51',

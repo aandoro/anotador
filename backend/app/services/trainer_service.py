@@ -139,11 +139,11 @@ class TrainerService:
                 "Invitación para vincular tu cuenta de atleta",
                 (
                     f"{user.first_name} {user.last_name} te invita a vincular tu cuenta "
-                    "de atleta en Mio. Completa tu cuenta desde el botón para aceptar "
+                    "de atleta en ForgiaLab. Completa tu cuenta desde el botón para aceptar "
                     "la invitación."
                     if not profile
                     else f"{user.first_name} {user.last_name} te invita a vincular "
-                    "tu cuenta de atleta en Mio. Inicia sesión desde el botón para "
+                    "tu cuenta de atleta en ForgiaLab. Inicia sesión desde el botón para "
                     "aceptar la invitación."
                 )
                 + "\nEste enlace es personal y solo puede utilizarse una vez.",

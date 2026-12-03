@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'core/network/api_client.dart';
 import 'core/constants/supabase_config.dart';
+import 'core/constants/app_colors.dart';
 import 'core/theme/app_theme.dart';
 import 'features/auth/data/datasources/auth_local_datasource.dart';
 import 'features/auth/data/datasources/auth_remote_datasource.dart';
@@ -57,20 +58,20 @@ Future<void> main() async {
           ),
         ),
       ],
-      child: const MioApp(),
+      child: const ForgiaLabApp(),
     ),
   );
 }
 
-class MioApp extends StatelessWidget {
-  const MioApp({super.key});
+class ForgiaLabApp extends StatelessWidget {
+  const ForgiaLabApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Mio App',
+      title: 'ForgiaLab',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.lightTheme,
+      theme: AppTheme.darkTheme,
       home: const AuthWrapper(),
       routes: {
         '/login': (_) => const AuthWrapper(),
@@ -129,7 +130,10 @@ class _AuthWrapperState extends State<AuthWrapper> {
             children: [
               CircularProgressIndicator(),
               SizedBox(height: 16),
-              Text('Iniciando WODBook...', style: TextStyle(color: Colors.grey)),
+              Text(
+                'Iniciando ForgiaLab...',
+                style: TextStyle(color: AppColors.textSecondary),
+              ),
             ],
           ),
         ),

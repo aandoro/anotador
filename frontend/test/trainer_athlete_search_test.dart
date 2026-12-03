@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mio_app/core/network/api_client.dart';
-import 'package:mio_app/features/trainer/presentation/screens/trainer_athletes_screen.dart';
+import 'package:forgialab_app/core/network/api_client.dart';
+import 'package:forgialab_app/features/trainer/presentation/screens/trainer_athletes_screen.dart';
 import 'package:provider/provider.dart';
 
 class _RelationshipApi extends ApiClient {

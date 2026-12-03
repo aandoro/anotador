@@ -38,7 +38,7 @@ class _HealthScreenState extends State<HealthScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Mio - Estado del Sistema'),
+        title: const Text('Estado del sistema'),
       ),
       body: Center(
         child: SingleChildScrollView(
@@ -146,7 +146,9 @@ class _HealthScreenState extends State<HealthScreen> {
                               label: Text(
                                 health.status.toUpperCase(),
                                 style: const TextStyle(
-                                  color: Colors.white,
+                                  color: health.isHealthy
+                                      ? AppColors.onSecondary
+                                      : AppColors.onPrimary,
                                   fontWeight: FontWeight.bold,
                                 ),
                               ),
