@@ -38,6 +38,7 @@ class ApiEndpoints {
   static String get trainerAthletes => '$baseUrl$apiV1Prefix/trainers/athletes';
   static String get trainerLink => '$baseUrl$apiV1Prefix/trainers/link';
   static String get activeRoutine => '$baseUrl$apiV1Prefix/trainers/routine/active';
+  static String get activeRoutineSets => '$baseUrl$apiV1Prefix/trainers/routine/active/sets';
   static String get trainerConfirmUnlink => '$baseUrl$apiV1Prefix/trainers/unlink/confirm';
   static String trainerAthlete(String athleteId) => '$trainerAthletes/$athleteId';
   static String trainerRoutineExport(String athleteId) =>

@@ -77,10 +77,12 @@ Before deploying the backend/frontend changes:
    by repeating their current prescription for each existing set.
 5. Run `supabase/migrations/20261205_routine_edit_compare_and_swap.sql` to make
    coach edits reject stale versions atomically.
-6. Verify that profile roles are limited to `admin`, `coach`, and `athlete`, that
+6. Run `supabase/migrations/20261206_athlete_edit_routine_sets.sql` to allow
+   athletes to save edits to the sets of their own active routine version.
+7. Verify that profile roles are limited to `admin`, `coach`, and `athlete`, that
    coach profiles have unique codes, and that `routine_versions`,
    `routine_exercises`, and `personal_records.routine_exercise_id` exist.
-7. Deploy the backend (including `openpyxl`) and Flutter app after the migrations.
+8. Deploy the backend (including `openpyxl`) and Flutter app after the migrations.
 
 The migration converts legacy `trainer` roles to `coach`, cancels pending
 email invitations without deleting their audit rows, and leaves relationship,
@@ -108,4 +110,7 @@ new format, exercise names are accepted as entered; the catalog dropdown is a
 convenience rather than a restriction. Coaches can edit the active routine in
 the app's table; saving sends `PUT /api/v1/trainers/athletes/{athlete_id}/routine`
 with the current version ID, creates a new active version, and leaves the prior
-version inactive. Stale edits are rejected with HTTP 409.
+version inactive. Athletes can also edit the sets of their active routine via
+`PUT /api/v1/trainers/routine/active/sets` using the current version ID,
+creating a new active version while preserving coach-defined exercise metadata.
+Stale edits are rejected with HTTP 409.

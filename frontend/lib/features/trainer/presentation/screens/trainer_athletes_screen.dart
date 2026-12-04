@@ -6,8 +6,8 @@ import 'package:provider/provider.dart';
 
 import '../../../../core/constants/api_endpoints.dart';
 import '../../../../core/network/api_client.dart';
+import '../../../../core/widgets/routine_exercise_editor.dart';
 import '../../../../core/widgets/routine_table.dart';
-import '../widgets/routine_exercise_editor.dart';
 import '../../utils/routine_file_download.dart';
 
 class TrainerAthletesScreen extends StatefulWidget {
@@ -219,22 +219,39 @@ class _AthleteDetailScreenState extends State<AthleteDetailScreen> {
     );
     if (edited == null || !mounted) return;
     setState(() {
-      _routineDraft![index] = edited;
       final sameSession =
           original['week_number'] == edited['week_number'] &&
           original['day_number'] == edited['day_number'];
       if (sameSession) {
+        _routineDraft![index] = edited;
         for (final exercise in _routineDraft!) {
           if (exercise['week_number'] == original['week_number'] &&
               exercise['day_number'] == original['day_number']) {
             if (original['day'] != edited['day']) {
               exercise['day'] = edited['day'];
             }
-            if (original['warmup_notes'] != edited['warmup_notes']) {
-              exercise['warmup_notes'] = edited['warmup_notes'];
+          }
+        }
+      } else {
+        String? targetWarmup;
+        var hasTargetSession = false;
+        for (var i = 0; i < _routineDraft!.length; i++) {
+          if (i == index) continue;
+          final other = _routineDraft![i];
+          if (other['week_number'] == edited['week_number'] &&
+              other['day_number'] == edited['day_number']) {
+            hasTargetSession = true;
+            final warmup = (other['warmup_notes'] as String?)?.trim();
+            if (warmup != null && warmup.isNotEmpty) {
+              targetWarmup = other['warmup_notes'] as String?;
+              break;
             }
           }
         }
+        if (hasTargetSession) {
+          edited['warmup_notes'] = targetWarmup;
+        }
+        _routineDraft![index] = edited;
       }
     });
   }

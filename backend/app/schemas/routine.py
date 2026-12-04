@@ -48,6 +48,27 @@ class RoutineUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class AthleteExerciseSetsUpdateRequest(BaseModel):
+    exercise_id: UUID
+    set_details: list[RoutineSetUpdateRequest] = Field(min_length=1, max_length=100)
+
+    @model_validator(mode="after")
+    def validate_set_order(self):
+        numbers = [item.set_number for item in self.set_details]
+        if numbers != list(range(1, len(numbers) + 1)):
+            raise ValueError("Las series deben estar numeradas de forma consecutiva.")
+        return self
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class AthleteRoutineSetsUpdateRequest(BaseModel):
+    expected_version_id: UUID
+    exercises: list[AthleteExerciseSetsUpdateRequest] = Field(min_length=1, max_length=500)
+
+    model_config = ConfigDict(extra="forbid")
+
+
 class RoutineExerciseResponse(BaseModel):
     id: str
     week_number: int = 1

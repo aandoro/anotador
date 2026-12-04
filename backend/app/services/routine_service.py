@@ -19,6 +19,7 @@ from app.repositories.routine_repository import (
 )
 from app.repositories.trainer_repository import TrainerRepository, get_trainer_repository
 from app.schemas.routine import (
+    AthleteRoutineSetsUpdateRequest,
     RoutineImportResponse,
     RoutineSaveResponse,
     RoutineUpdateRequest,
@@ -192,6 +193,162 @@ class RoutineService:
         return RoutineSaveResponse(
             version_number=version_number,
             updated_rows=len(parsed),
+        )
+
+    async def update_active_sets(
+        self,
+        user: UserProfileResponse,
+        payload: AthleteRoutineSetsUpdateRequest,
+    ) -> RoutineSaveResponse:
+        if user.role != "athlete":
+            raise HTTPException(
+                status_code=403,
+                detail="Solo un atleta puede editar las series de su rutina",
+            )
+        try:
+            active = await asyncio.to_thread(self.routines.active_routine, user.id)
+        except Exception as exc:
+            raise HTTPException(
+                status_code=503, detail="No se pudo cargar la rutina activa"
+            ) from exc
+        if active is None:
+            raise HTTPException(
+                status_code=404, detail="No hay una rutina activa para editar"
+            )
+        active_id = active.id if hasattr(active, "id") else active.get("id")
+        expected_version_id = str(payload.expected_version_id)
+        if str(active_id) != expected_version_id:
+            raise HTTPException(
+                status_code=409,
+                detail="La rutina cambió desde que la abriste. Actualiza la pantalla antes de guardar.",
+            )
+
+        updates_by_id: dict[str, list[Any]] = {}
+        for item in payload.exercises:
+            exercise_id = str(item.exercise_id)
+            if exercise_id in updates_by_id:
+                raise HTTPException(
+                    status_code=422,
+                    detail="No se puede repetir el mismo ejercicio en la actualización.",
+                )
+            updates_by_id[exercise_id] = item.set_details
+
+        raw_exercises = (
+            active.exercises
+            if hasattr(active, "exercises")
+            else active.get("exercises") or []
+        )
+        active_exercises = [
+            item.model_dump() if hasattr(item, "model_dump") else dict(item)
+            for item in raw_exercises
+        ]
+        if not active_exercises:
+            raise HTTPException(
+                status_code=404, detail="No hay una rutina activa para editar"
+            )
+
+        active_ids = {
+            str(exercise.get("id"))
+            for exercise in active_exercises
+            if exercise.get("id") is not None
+        }
+        if not set(updates_by_id).issubset(active_ids):
+            raise HTTPException(
+                status_code=422,
+                detail="Uno o más ejercicios no pertenecen a tu rutina activa.",
+            )
+
+        merged_exercises: list[dict[str, Any]] = []
+        for exercise in active_exercises:
+            exercise_id = (
+                str(exercise.get("id")) if exercise.get("id") is not None else None
+            )
+            base_exercise = {
+                "week_number": exercise.get("week_number") or 1,
+                "day_number": exercise.get("day_number") or 1,
+                "day": exercise["day"],
+                "sort_order": exercise["sort_order"],
+                "exercise_name": exercise["exercise_name"],
+                "rest_seconds": exercise.get("rest_seconds"),
+                "notes": exercise.get("notes"),
+                "warmup_notes": exercise.get("warmup_notes"),
+            }
+            if exercise_id in updates_by_id:
+                new_sets = updates_by_id[exercise_id]
+                first_set = new_sets[0]
+                merged_exercises.append({
+                    **base_exercise,
+                    "sets": len(new_sets),
+                    "repetitions": first_set.repetitions,
+                    "weight_kg": first_set.weight_kg,
+                    "rir_rpe": first_set.rir_rpe,
+                    "set_details": [item.model_dump() for item in new_sets],
+                })
+            else:
+                existing_details = exercise.get("set_details") or [
+                    {
+                        "set_number": set_number,
+                        "weight_kg": exercise["weight_kg"],
+                        "repetitions": exercise["repetitions"],
+                        "rir_rpe": exercise.get("rir_rpe"),
+                    }
+                    for set_number in range(1, exercise["sets"] + 1)
+                ]
+                normalized_details = [
+                    item.model_dump() if hasattr(item, "model_dump") else dict(item)
+                    for item in existing_details
+                ]
+                first_existing = normalized_details[0] if normalized_details else {}
+                merged_exercises.append({
+                    **base_exercise,
+                    "sets": (
+                        exercise["sets"]
+                        if "sets" in exercise
+                        else len(normalized_details)
+                    ),
+                    "repetitions": (
+                        exercise["repetitions"]
+                        if "repetitions" in exercise
+                        else first_existing.get("repetitions")
+                    ),
+                    "weight_kg": (
+                        exercise["weight_kg"]
+                        if "weight_kg" in exercise
+                        else first_existing.get("weight_kg")
+                    ),
+                    "rir_rpe": (
+                        exercise["rir_rpe"]
+                        if "rir_rpe" in exercise
+                        else first_existing.get("rir_rpe")
+                    ),
+                    "set_details": normalized_details,
+                })
+
+        try:
+            version = await asyncio.to_thread(
+                self.routines.activate_version_if_current,
+                user.id,
+                user.id,
+                expected_version_id,
+                merged_exercises,
+            )
+        except RoutineVersionConflictError as exc:
+            raise HTTPException(
+                status_code=409,
+                detail="La rutina cambió mientras la editabas. Actualiza la pantalla antes de guardar.",
+            ) from exc
+        except Exception as exc:
+            raise HTTPException(
+                status_code=503, detail="No se pudieron guardar los cambios de rutina"
+            ) from exc
+        version_number = (
+            version.version_number
+            if hasattr(version, "version_number")
+            else version["version_number"]
+        )
+        return RoutineSaveResponse(
+            version_number=version_number,
+            updated_rows=len(updates_by_id),
         )
 
     async def export(self, user: UserProfileResponse, athlete_id: str) -> tuple[bytes, str]:

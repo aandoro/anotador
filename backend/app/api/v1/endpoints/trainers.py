@@ -8,7 +8,11 @@ from app.schemas.trainer import (
     CoachCodeRequest,
     TokenRequest,
 )
-from app.schemas.routine import RoutineUpdateRequest
+from app.schemas.routine import (
+    AthleteRoutineSetsUpdateRequest,
+    RoutineSaveResponse,
+    RoutineUpdateRequest,
+)
 from app.schemas.user import UserProfileResponse
 from app.services.trainer_service import TrainerService, get_trainer_service
 from app.services.routine_service import RoutineService, get_routine_service
@@ -31,6 +35,15 @@ async def get_active_routine(
     service: RoutineService = Depends(get_routine_service),
 ):
     return await service.active_for_athlete(current_user)
+
+
+@router.put("/routine/active/sets", response_model=RoutineSaveResponse)
+async def update_active_routine_sets(
+    payload: AthleteRoutineSetsUpdateRequest,
+    current_user: UserProfileResponse = Depends(get_current_user),
+    service: RoutineService = Depends(get_routine_service),
+):
+    return await service.update_active_sets(current_user, payload)
 
 
 @router.get("/athletes/{athlete_id}/routine/export")

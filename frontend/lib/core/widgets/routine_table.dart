@@ -9,6 +9,7 @@ class RoutineTable extends StatefulWidget {
   final bool showHeader;
   final String title;
   final ValueChanged<int>? onWeekChanged;
+  final String editTooltip;
 
   const RoutineTable({
     super.key,
@@ -18,6 +19,7 @@ class RoutineTable extends StatefulWidget {
     this.showHeader = true,
     this.title = 'Rutina activa',
     this.onWeekChanged,
+    this.editTooltip = 'Editar ejercicio',
   });
 
   static List<int> availableWeeksOf(List<Map<String, dynamic>> exercises) {
@@ -193,23 +195,16 @@ class _RoutineTableState extends State<RoutineTable> {
     );
   }
 
-  String _rest(int? seconds) {
-    if (seconds == null) return '—';
-    return seconds % 60 == 0 ? '${seconds ~/ 60} min' : '$seconds seg';
-  }
-
   Widget _textCell(String? value, {double width = 180}) {
     final text = value ?? '';
+    final child = Text(
+      text.isEmpty ? '—' : text,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+    );
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: width),
-      child: Tooltip(
-        message: text,
-        child: Text(
-          text.isEmpty ? '—' : text,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
-      ),
+      child: text.isEmpty ? child : Tooltip(message: text, child: child),
     );
   }
 
@@ -317,7 +312,6 @@ class _RoutineTableState extends State<RoutineTable> {
                 columns: [
                   const DataColumn(label: Text('Orden')),
                   const DataColumn(label: Text('Ejercicio')),
-                  const DataColumn(label: Text('Descanso')),
                   ...List.generate(
                     setCount,
                     (index) => DataColumn(
@@ -330,7 +324,6 @@ class _RoutineTableState extends State<RoutineTable> {
                       ),
                     ),
                   ),
-                  const DataColumn(label: Text('Entrada en calor')),
                   const DataColumn(label: Text('Notas')),
                   if (widget.onEdit != null || widget.onRemove != null)
                     const DataColumn(label: Text('Acciones')),
@@ -338,7 +331,6 @@ class _RoutineTableState extends State<RoutineTable> {
                 rows: group.items.map((item) {
                   final exercise = item.exercise;
                   final sets = _sets(exercise);
-                  final restSeconds = exercise['rest_seconds'] as int?;
                   return DataRow(
                     cells: [
                       DataCell(Text('${exercise['sort_order'] ?? ''}')),
@@ -348,21 +340,21 @@ class _RoutineTableState extends State<RoutineTable> {
                           width: 240,
                         ),
                       ),
-                      DataCell(Text(_rest(restSeconds))),
                       ...List.generate(setCount, (index) {
                         if (index >= sets.length) {
                           return const DataCell(Text('—'));
                         }
                         final set = sets[index];
+                        final weight = set['weight_kg'] ?? '—';
+                        final repetitions = set['repetitions'] ?? '—';
                         final rpe = set['rir_rpe'];
                         return DataCell(
                           Text(
-                            '${set['weight_kg']} · ${set['repetitions']}'
+                            '$weight · $repetitions'
                             '${rpe == null ? '' : ' · $rpe'}',
                           ),
                         );
                       }),
-                      DataCell(_textCell(exercise['warmup_notes'] as String?)),
                       DataCell(_textCell(exercise['notes'] as String?)),
                       if (widget.onEdit != null || widget.onRemove != null)
                         DataCell(
@@ -371,7 +363,7 @@ class _RoutineTableState extends State<RoutineTable> {
                             children: [
                               if (widget.onEdit != null)
                                 IconButton(
-                                  tooltip: 'Editar ejercicio',
+                                  tooltip: widget.editTooltip,
                                   onPressed: () =>
                                       widget.onEdit!(item.originalIndex),
                                   icon: const Icon(Icons.edit_outlined),
