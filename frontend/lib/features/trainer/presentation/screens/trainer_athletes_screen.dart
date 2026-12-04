@@ -280,7 +280,7 @@ class _AthleteDetailScreenState extends State<AthleteDetailScreen> {
           'day_number': seed?['day_number'] ?? 1,
           'day': seed?['day'] ?? 'Sesión nueva',
           'sort_order': exercises.length + 1,
-          'set_details': const [<String, dynamic>{}],
+          'set_details': const [<String, dynamic>{'repetitions': 8}],
         },
       ),
     );
@@ -321,6 +321,7 @@ class _AthleteDetailScreenState extends State<AthleteDetailScreen> {
     try {
       final exercises = _routineDraft!.map((exercise) {
         return {
+          if (exercise['id'] != null) 'id': exercise['id'],
           'week_number': exercise['week_number'],
           'day_number': exercise['day_number'],
           'day': exercise['day'],

@@ -38,9 +38,20 @@ class RoutineRepository:
             .order("day_number")
             .order("day")
             .order("sort_order")
+            .order("position")
             .execute()
         )
         return RoutineVersionModel(**{**version, "exercises": exercises.data or []})
+
+    def list_exercises_for_version(self, version_id: str) -> list[dict[str, Any]]:
+        result = (
+            self.client.table("routine_exercises")
+            .select("*")
+            .eq("routine_version_id", version_id)
+            .order("position")
+            .execute()
+        )
+        return result.data or []
 
     def activate_version(
         self, athlete_id: str, created_by: str, exercises: list[dict]

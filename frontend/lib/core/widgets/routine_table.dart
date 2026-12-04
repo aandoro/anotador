@@ -6,6 +6,8 @@ class RoutineTable extends StatefulWidget {
   final List<Map<String, dynamic>> exercises;
   final ValueChanged<int>? onEdit;
   final ValueChanged<int>? onRemove;
+  final ValueChanged<int>? onToggleComplete;
+  final bool busy;
   final bool showHeader;
   final String title;
   final ValueChanged<int>? onWeekChanged;
@@ -16,6 +18,8 @@ class RoutineTable extends StatefulWidget {
     required this.exercises,
     this.onEdit,
     this.onRemove,
+    this.onToggleComplete,
+    this.busy = false,
     this.showHeader = true,
     this.title = 'Rutina activa',
     this.onWeekChanged,
@@ -195,6 +199,25 @@ class _RoutineTableState extends State<RoutineTable> {
     );
   }
 
+  String _formatNumber(dynamic value) {
+    if (value == null) return '—';
+    if (value is int) return '$value';
+    if (value is num) {
+      if (value == value.toInt()) {
+        return '${value.toInt()}';
+      }
+      return '$value';
+    }
+    final parsed = num.tryParse(value.toString());
+    if (parsed != null) {
+      if (parsed == parsed.toInt()) {
+        return '${parsed.toInt()}';
+      }
+      return '$parsed';
+    }
+    return '$value';
+  }
+
   Widget _textCell(String? value, {double width = 180}) {
     final text = value ?? '';
     final child = Text(
@@ -214,9 +237,19 @@ class _RoutineTableState extends State<RoutineTable> {
     final headerTitle = group.sessionName.isNotEmpty
         ? 'Día ${group.dayNumber} · ${group.sessionName}'
         : 'Día ${group.dayNumber}';
+    final completedCount = group.items
+        .where(
+          (item) =>
+              item.exercise['is_completed'] == true ||
+              item.exercise['completed_at'] != null,
+        )
+        .length;
     final exerciseCountLabel = group.items.length == 1
         ? '1 ejercicio'
         : '${group.items.length} ejercicios';
+    final subtitleText = completedCount > 0
+        ? '$exerciseCountLabel · $completedCount/${group.items.length} completados'
+        : exerciseCountLabel;
     final setCount = group.items.fold<int>(
       0,
       (maxCount, item) {
@@ -272,7 +305,7 @@ class _RoutineTableState extends State<RoutineTable> {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          exerciseCountLabel,
+                          subtitleText,
                           style: const TextStyle(
                             fontSize: 12.5,
                             color: AppColors.textSecondary,
@@ -310,6 +343,16 @@ class _RoutineTableState extends State<RoutineTable> {
                       color: AppColors.textPrimary,
                     ),
                 columns: [
+                  const DataColumn(
+                    label: Tooltip(
+                      message: 'Estado',
+                      child: Icon(
+                        Icons.check_circle_outline,
+                        size: 18,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ),
                   const DataColumn(label: Text('Orden')),
                   const DataColumn(label: Text('Ejercicio')),
                   ...List.generate(
@@ -331,8 +374,51 @@ class _RoutineTableState extends State<RoutineTable> {
                 rows: group.items.map((item) {
                   final exercise = item.exercise;
                   final sets = _sets(exercise);
+                  final isCompleted = exercise['is_completed'] == true ||
+                      exercise['completed_at'] != null;
                   return DataRow(
                     cells: [
+                      widget.onToggleComplete != null
+                          ? DataCell(
+                              IconButton(
+                                tooltip: isCompleted
+                                    ? 'Desmarcar ejercicio'
+                                    : 'Marcar como completado',
+                                onPressed: widget.busy
+                                    ? null
+                                    : () => widget.onToggleComplete!(
+                                          item.originalIndex,
+                                        ),
+                                icon: Icon(
+                                  isCompleted
+                                      ? Icons.check_circle
+                                      : Icons.radio_button_unchecked,
+                                  color: isCompleted
+                                      ? AppColors.success
+                                      : AppColors.textSecondary,
+                                  size: 22,
+                                ),
+                                visualDensity: VisualDensity.compact,
+                              ),
+                            )
+                          : DataCell(
+                              Tooltip(
+                                message: isCompleted
+                                    ? 'Completado por el atleta'
+                                    : 'Pendiente',
+                                child: Icon(
+                                  isCompleted
+                                      ? Icons.check_circle
+                                      : Icons.radio_button_unchecked,
+                                  color: isCompleted
+                                      ? AppColors.success
+                                      : AppColors.textSecondary.withValues(
+                                          alpha: 0.45,
+                                        ),
+                                  size: 20,
+                                ),
+                              ),
+                            ),
                       DataCell(Text('${exercise['sort_order'] ?? ''}')),
                       DataCell(
                         _textCell(
@@ -345,9 +431,18 @@ class _RoutineTableState extends State<RoutineTable> {
                           return const DataCell(Text('—'));
                         }
                         final set = sets[index];
-                        final weight = set['weight_kg'] ?? '—';
-                        final repetitions = set['repetitions'] ?? '—';
-                        final rpe = set['rir_rpe'];
+                        final rawWeight = set['weight_kg'];
+                        final weight =
+                            rawWeight == null ? '—' : _formatNumber(rawWeight);
+                        final rawReps = set['repetitions'];
+                        final repetitions = rawReps == null
+                            ? '—'
+                            : (rawReps is String
+                                ? rawReps
+                                : _formatNumber(rawReps));
+                        final rawRpe = set['rir_rpe'];
+                        final rpe =
+                            rawRpe == null ? null : _formatNumber(rawRpe);
                         return DataCell(
                           Text(
                             '$weight · $repetitions'
@@ -364,15 +459,19 @@ class _RoutineTableState extends State<RoutineTable> {
                               if (widget.onEdit != null)
                                 IconButton(
                                   tooltip: widget.editTooltip,
-                                  onPressed: () =>
-                                      widget.onEdit!(item.originalIndex),
+                                  onPressed: widget.busy
+                                      ? null
+                                      : () =>
+                                          widget.onEdit!(item.originalIndex),
                                   icon: const Icon(Icons.edit_outlined),
                                 ),
                               if (widget.onRemove != null)
                                 IconButton(
                                   tooltip: 'Quitar ejercicio',
-                                  onPressed: () =>
-                                      widget.onRemove!(item.originalIndex),
+                                  onPressed: widget.busy
+                                      ? null
+                                      : () =>
+                                          widget.onRemove!(item.originalIndex),
                                   icon: const Icon(Icons.delete_outline),
                                 ),
                             ],

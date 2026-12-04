@@ -156,6 +156,51 @@ class PersonalRecordRepository:
         except Exception:
             return self._delete_mock_record(record_id, user_id)
 
+    def replace_by_routine_lineage(
+        self,
+        user_id: str,
+        lineage_id: str,
+        records: List[Dict[str, Any]],
+    ) -> List[PersonalRecordModel]:
+        """
+        Reemplaza de forma idempotente los PRs asociados a un ejercicio de rutina
+        identificado por su lineage_id.
+        """
+        if settings.USE_MOCK_AUTH:
+            MOCK_PERSONAL_RECORDS[:] = [
+                r
+                for r in MOCK_PERSONAL_RECORDS
+                if not (
+                    r.get("user_id") == user_id
+                    and r.get("routine_exercise_lineage_id") == lineage_id
+                )
+            ]
+            return [self._create_mock_record(record) for record in records]
+
+        (
+            self.admin_client.table("personal_records")
+            .delete()
+            .eq("user_id", user_id)
+            .eq("routine_exercise_lineage_id", lineage_id)
+            .execute()
+        )
+        if not records:
+            return []
+
+        payloads: List[Dict[str, Any]] = []
+        for record_data in records:
+            payload = dict(record_data)
+            if hasattr(payload.get("record_date"), "isoformat"):
+                payload["record_date"] = payload["record_date"].isoformat()
+            payloads.append(payload)
+
+        res = (
+            self.admin_client.table("personal_records")
+            .insert(payloads)
+            .execute()
+        )
+        return [PersonalRecordModel(**row) for row in (res.data or [])]
+
     def _find_mock_record(self, record_id: str) -> Optional[PersonalRecordModel]:
         for r in MOCK_PERSONAL_RECORDS:
             if r.get("id") == record_id:

@@ -6,6 +6,7 @@ class RoutineExerciseEditor extends StatefulWidget {
   final Map<String, dynamic>? exercise;
   final bool isNew;
   final bool setsOnly;
+  final bool completing;
   final Future<void> Function(Map<String, dynamic> edited)? onApply;
 
   const RoutineExerciseEditor({
@@ -13,11 +14,27 @@ class RoutineExerciseEditor extends StatefulWidget {
     this.exercise,
     this.isNew = false,
     this.setsOnly = false,
+    this.completing = false,
     this.onApply,
   });
 
   @override
   State<RoutineExerciseEditor> createState() => _RoutineExerciseEditorState();
+}
+
+String _formatNumberValue(dynamic value) {
+  if (value == null) return '';
+  if (value is int) return '$value';
+  if (value is num) {
+    if (value == value.toInt()) return '${value.toInt()}';
+    return '$value';
+  }
+  final parsed = num.tryParse(value.toString());
+  if (parsed != null) {
+    if (parsed == parsed.toInt()) return '${parsed.toInt()}';
+    return '$parsed';
+  }
+  return '$value';
 }
 
 class _RoutineExerciseEditorState extends State<RoutineExerciseEditor> {
@@ -57,6 +74,8 @@ class _RoutineExerciseEditorState extends State<RoutineExerciseEditor> {
   void initState() {
     super.initState();
     final exercise = widget.exercise;
+    final isCompleted = exercise?['is_completed'] == true ||
+        exercise?['completed_at'] != null;
     if (!widget.setsOnly) {
       _weekController = _controller(exercise?['week_number'] ?? 1);
       _dayNumberController = _controller(exercise?['day_number'] ?? 1);
@@ -66,7 +85,13 @@ class _RoutineExerciseEditorState extends State<RoutineExerciseEditor> {
       _notesController = _controller(exercise?['notes']);
     }
     for (final set in _existingSets(exercise)) {
-      _sets.add(_SetControllers(set));
+      _sets.add(
+        _SetControllers(
+          set,
+          setsOnly: widget.setsOnly,
+          isCompleted: isCompleted,
+        ),
+      );
     }
   }
 
@@ -86,17 +111,70 @@ class _RoutineExerciseEditorState extends State<RoutineExerciseEditor> {
 
   String? _positiveInteger(String? value, String label) {
     final parsed = int.tryParse((value ?? '').trim());
-    if (parsed == null || parsed <= 0) return '$label debe ser un entero positivo.';
+    if (parsed == null || parsed <= 0) {
+      return '$label debe ser un entero positivo.';
+    }
     return null;
   }
 
-  String? _nonNegativeNumber(String? value, String label) {
-    if (value == null || value.trim().isEmpty) return null;
-    final parsed = double.tryParse(value.replaceAll(',', '.'));
+  String? _weightValidator(String? value, {required bool required}) {
+    final trimmed = (value ?? '').trim();
+    if (trimmed.isEmpty) {
+      return required ? 'Completa KG.' : null;
+    }
+    final parsed = double.tryParse(trimmed.replaceAll(',', '.'));
     if (parsed == null || !parsed.isFinite || parsed < 0) {
-      return '$label debe ser un número mayor o igual a cero.';
+      return 'KG debe ser un número mayor o igual a cero.';
     }
     return null;
+  }
+
+  String? _rpeValidator(String? value, {required bool required}) {
+    final trimmed = (value ?? '').trim();
+    if (trimmed.isEmpty) {
+      return required ? 'Completa RPE.' : null;
+    }
+    final parsed = double.tryParse(trimmed.replaceAll(',', '.'));
+    if (parsed == null || !parsed.isFinite || parsed < 1 || parsed > 10) {
+      return 'RPE debe estar entre 1 y 10.';
+    }
+    return null;
+  }
+
+  String? _coachRepsValidator(String? value) {
+    final trimmed = (value ?? '').trim();
+    if (trimmed.isEmpty) return 'Reps es obligatorio.';
+    final match = RegExp(r'^\s*(\d+)\s*(?:-\s*(\d+)\s*)?$').firstMatch(trimmed);
+    if (match == null) {
+      return 'Usa un entero o rango válido (ej. 8-10).';
+    }
+    final first = int.tryParse(match.group(1)!);
+    if (first == null || first < 1) {
+      return 'Las repeticiones deben ser >= 1.';
+    }
+    final secondRaw = match.group(2);
+    if (secondRaw != null) {
+      final second = int.tryParse(secondRaw);
+      if (second == null || second < 1) {
+        return 'Las repeticiones deben ser >= 1.';
+      }
+      if (first > second) {
+        return 'El rango debe ir de menor a mayor (ej. 8-10).';
+      }
+    }
+    return null;
+  }
+
+  dynamic _parseCoachReps(String raw) {
+    final match = RegExp(r'^\s*(\d+)\s*(?:-\s*(\d+)\s*)?$').firstMatch(raw);
+    if (match == null) return null;
+    final first = int.tryParse(match.group(1)!);
+    if (first == null || first < 1) return null;
+    final secondRaw = match.group(2);
+    if (secondRaw == null) return first;
+    final second = int.tryParse(secondRaw);
+    if (second == null || second < 1 || first > second) return null;
+    return first == second ? first : '$first-$second';
   }
 
   String? _required(String? value, String label) =>
@@ -107,8 +185,11 @@ class _RoutineExerciseEditorState extends State<RoutineExerciseEditor> {
     final setDetails = <Map<String, dynamic>>[];
     for (var index = 0; index < _sets.length; index++) {
       final set = _sets[index];
-      final weight = double.tryParse(set.weight.text.trim().replaceAll(',', '.'));
-      final repetitions = int.tryParse(set.repetitions.text.trim());
+      final weightText = set.weight.text.trim().replaceAll(',', '.');
+      final weight = weightText.isEmpty ? null : double.tryParse(weightText);
+      final repetitions = widget.setsOnly
+          ? int.tryParse(set.repetitions.text.trim())
+          : _parseCoachReps(set.repetitions.text);
       final rpeText = set.rpe.text.trim().replaceAll(',', '.');
       setDetails.add({
         'set_number': index + 1,
@@ -119,6 +200,7 @@ class _RoutineExerciseEditorState extends State<RoutineExerciseEditor> {
     }
     final edited = widget.setsOnly
         ? <String, dynamic>{
+            if (widget.exercise?['id'] != null) 'id': widget.exercise!['id'],
             'week_number': widget.exercise?['week_number'] ?? 1,
             'day_number': widget.exercise?['day_number'] ?? 1,
             'day': widget.exercise?['day'] ?? '',
@@ -130,6 +212,13 @@ class _RoutineExerciseEditorState extends State<RoutineExerciseEditor> {
             'set_details': setDetails,
           }
         : <String, dynamic>{
+            if (widget.exercise?['id'] != null) 'id': widget.exercise!['id'],
+            if (widget.exercise?['lineage_id'] != null)
+              'lineage_id': widget.exercise!['lineage_id'],
+            if (widget.exercise?['completed_at'] != null)
+              'completed_at': widget.exercise!['completed_at'],
+            if (widget.exercise?['is_completed'] != null)
+              'is_completed': widget.exercise!['is_completed'],
             'week_number': int.parse(_weekController!.text.trim()),
             'day_number': int.parse(_dayNumberController!.text.trim()),
             'day': _dayController!.text.trim(),
@@ -168,6 +257,7 @@ class _RoutineExerciseEditorState extends State<RoutineExerciseEditor> {
   Widget _field({
     required String label,
     required TextEditingController controller,
+    String? hintText,
     String? Function(String?)? validator,
     TextInputType? keyboardType,
     int? minLines,
@@ -184,6 +274,7 @@ class _RoutineExerciseEditorState extends State<RoutineExerciseEditor> {
       maxLength: maxLength,
       decoration: InputDecoration(
         labelText: label,
+        hintText: hintText,
         counterText: counterText,
         errorMaxLines: 2,
       ),
@@ -192,7 +283,8 @@ class _RoutineExerciseEditorState extends State<RoutineExerciseEditor> {
   }
 
   Widget _buildReadOnlySummary(BuildContext context) {
-    final exerciseName = (widget.exercise?['exercise_name'] as String?)?.trim() ?? '';
+    final exerciseName =
+        (widget.exercise?['exercise_name'] as String?)?.trim() ?? '';
     final weekNumber = widget.exercise?['week_number'] ?? 1;
     final dayNumber = widget.exercise?['day_number'] ?? 1;
     final sortOrder = widget.exercise?['sort_order'] ?? 1;
@@ -248,7 +340,7 @@ class _RoutineExerciseEditorState extends State<RoutineExerciseEditor> {
         ? 200.0
         : (availableWidth > 640 ? 640.0 : availableWidth);
     final titleText = widget.setsOnly
-        ? 'Editar series'
+        ? (widget.completing ? 'Completar ejercicio' : 'Editar series')
         : (widget.isNew ? 'Agregar ejercicio' : 'Editar ejercicio');
 
     return PopScope(
@@ -347,15 +439,22 @@ class _RoutineExerciseEditorState extends State<RoutineExerciseEditor> {
                               'Series',
                               style: Theme.of(context).textTheme.titleMedium,
                             ),
-                            TextButton.icon(
-                              onPressed: _saving
-                                  ? null
-                                  : () => setState(
-                                        () => _sets.add(_SetControllers(const {})),
-                                      ),
-                              icon: const Icon(Icons.add),
-                              label: const Text('Agregar serie'),
-                            ),
+                            if (!widget.setsOnly)
+                              TextButton.icon(
+                                onPressed: _saving
+                                    ? null
+                                    : () => setState(
+                                          () => _sets.add(
+                                            _SetControllers(
+                                              const {},
+                                              setsOnly: false,
+                                              isCompleted: false,
+                                            ),
+                                          ),
+                                        ),
+                                icon: const Icon(Icons.add),
+                                label: const Text('Agregar serie'),
+                              ),
                           ],
                         ),
                         const SizedBox(height: 8),
@@ -417,7 +516,11 @@ class _RoutineExerciseEditorState extends State<RoutineExerciseEditor> {
                     height: 18,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : Text(widget.onApply != null ? 'Guardar' : 'Aplicar'),
+                : Text(
+                    widget.completing
+                        ? 'Guardar y completar'
+                        : (widget.onApply != null ? 'Guardar' : 'Aplicar'),
+                  ),
           ),
         ],
       ),
@@ -429,25 +532,27 @@ class _RoutineExerciseEditorState extends State<RoutineExerciseEditor> {
     const decimalKeyboard = TextInputType.numberWithOptions(decimal: true);
 
     final weightField = _field(
-      label: 'KG',
+      label: widget.setsOnly ? 'KG' : 'KG (opc.)',
+      hintText: set.weightHint,
       controller: set.weight,
       keyboardType: decimalKeyboard,
-      validator: (value) {
-        if (value == null || value.trim().isEmpty) return 'Completa KG.';
-        return _nonNegativeNumber(value, 'KG');
-      },
+      validator: (value) => _weightValidator(value, required: widget.setsOnly),
     );
     final repsField = _field(
       label: 'Reps',
+      hintText: set.repsHint,
       controller: set.repetitions,
-      keyboardType: TextInputType.number,
-      validator: (value) => _positiveInteger(value, 'Repeticiones'),
+      keyboardType: widget.setsOnly ? TextInputType.number : TextInputType.text,
+      validator: widget.setsOnly
+          ? (value) => _positiveInteger(value, 'Repeticiones')
+          : _coachRepsValidator,
     );
     final rpeField = _field(
-      label: 'RPE',
+      label: widget.setsOnly ? 'RPE' : 'RPE (opc.)',
+      hintText: set.rpeHint,
       controller: set.rpe,
       keyboardType: decimalKeyboard,
-      validator: (value) => _nonNegativeNumber(value, 'RPE'),
+      validator: (value) => _rpeValidator(value, required: widget.setsOnly),
     );
 
     final removeButton = IconButton(
@@ -466,26 +571,43 @@ class _RoutineExerciseEditorState extends State<RoutineExerciseEditor> {
     return LayoutBuilder(
       builder: (context, constraints) {
         if (constraints.maxWidth >= 400) {
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SizedBox(
-                width: 64,
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 16),
-                  child: Text('Serie ${index + 1}'),
+              if (set.targetLabel != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Text(
+                    set.targetLabel!,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: AppColors.textSecondary,
+                        ),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(child: weightField),
-              const SizedBox(width: 8),
-              Expanded(child: repsField),
-              const SizedBox(width: 8),
-              Expanded(child: rpeField),
-              const SizedBox(width: 4),
-              Padding(
-                padding: const EdgeInsets.only(top: 10),
-                child: removeButton,
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 64,
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 16),
+                      child: Text('Serie ${index + 1}'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(child: weightField),
+                  const SizedBox(width: 8),
+                  Expanded(child: repsField),
+                  const SizedBox(width: 8),
+                  Expanded(child: rpeField),
+                  if (!widget.setsOnly) ...[
+                    const SizedBox(width: 4),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: removeButton,
+                    ),
+                  ],
+                ],
               ),
             ],
           );
@@ -509,9 +631,18 @@ class _RoutineExerciseEditorState extends State<RoutineExerciseEditor> {
                       style: Theme.of(context).textTheme.labelLarge,
                     ),
                   ),
-                  removeButton,
+                  if (!widget.setsOnly) removeButton,
                 ],
               ),
+              if (set.targetLabel != null) ...[
+                const SizedBox(height: 2),
+                Text(
+                  set.targetLabel!,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
+                ),
+              ],
               const SizedBox(height: 8),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -535,12 +666,79 @@ class _SetControllers {
   final TextEditingController weight;
   final TextEditingController repetitions;
   final TextEditingController rpe;
+  final String? weightHint;
+  final String? repsHint;
+  final String? rpeHint;
+  final String? targetLabel;
 
-  _SetControllers(Map<String, dynamic> set)
-      : weight = TextEditingController(text: set['weight_kg']?.toString() ?? ''),
-        repetitions =
-            TextEditingController(text: set['repetitions']?.toString() ?? ''),
-        rpe = TextEditingController(text: set['rir_rpe']?.toString() ?? '');
+  _SetControllers(
+    Map<String, dynamic> set, {
+    required bool setsOnly,
+    required bool isCompleted,
+  })  : weight = TextEditingController(
+          text: set['weight_kg'] == null
+              ? ''
+              : _formatNumberValue(set['weight_kg']),
+        ),
+        repetitions = TextEditingController(
+          text: _initialRepsText(
+            set,
+            setsOnly: setsOnly,
+            isCompleted: isCompleted,
+          ),
+        ),
+        rpe = TextEditingController(
+          text: set['rir_rpe'] == null
+              ? ''
+              : _formatNumberValue(set['rir_rpe']),
+        ),
+        weightHint = setsOnly && set['weight_kg'] == null ? 'kg' : null,
+        repsHint = setsOnly
+            ? _initialRepsHint(set, isCompleted: isCompleted)
+            : '8 o 8-10',
+        rpeHint = setsOnly && set['rir_rpe'] == null ? '1-10' : null,
+        targetLabel = setsOnly ? _buildTargetLabel(set) : null;
+
+  static String _initialRepsText(
+    Map<String, dynamic> set, {
+    required bool setsOnly,
+    required bool isCompleted,
+  }) {
+    final raw = set['repetitions']?.toString() ?? '';
+    if (!setsOnly || isCompleted) return raw;
+    if (raw.contains('-')) return '';
+    return raw;
+  }
+
+  static String? _initialRepsHint(
+    Map<String, dynamic> set, {
+    required bool isCompleted,
+  }) {
+    if (isCompleted) return null;
+    final raw = set['repetitions']?.toString() ?? '';
+    if (raw.contains('-')) {
+      return (set['target_repetitions'] ?? set['repetitions'])?.toString();
+    }
+    return null;
+  }
+
+  static String? _buildTargetLabel(Map<String, dynamic> set) {
+    final targetWeight = set['target_weight_kg'] ?? set['weight_kg'];
+    final targetReps = set['target_repetitions'] ?? set['repetitions'];
+    final targetRpe = set['target_rir_rpe'] ?? set['rir_rpe'];
+    final parts = <String>[];
+    if (targetWeight != null) {
+      parts.add('${_formatNumberValue(targetWeight)} kg');
+    }
+    if (targetReps != null) {
+      parts.add('$targetReps reps');
+    }
+    if (targetRpe != null) {
+      parts.add('RPE ${_formatNumberValue(targetRpe)}');
+    }
+    if (parts.isEmpty) return null;
+    return 'Objetivo: ${parts.join(' · ')}';
+  }
 
   void dispose() {
     weight.dispose();

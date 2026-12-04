@@ -4,9 +4,29 @@ import 'package:forgialab_app/core/constants/api_endpoints.dart';
 import 'package:forgialab_app/core/network/api_client.dart';
 import 'package:forgialab_app/core/widgets/routine_exercise_editor.dart';
 import 'package:forgialab_app/core/widgets/routine_table.dart';
+import 'package:forgialab_app/features/records/data/datasources/exercise_remote_datasource.dart';
+import 'package:forgialab_app/features/records/domain/entities/exercise.dart';
+import 'package:forgialab_app/features/records/presentation/providers/records_provider.dart';
 import 'package:forgialab_app/features/records/presentation/screens/routine_screen.dart';
 import 'package:forgialab_app/features/trainer/presentation/screens/trainer_athletes_screen.dart';
 import 'package:provider/provider.dart';
+
+class _UnusedExerciseDataSource implements ExerciseRemoteDataSource {
+  @override
+  Future<List<Exercise>> searchExercises(String query) async => const [];
+}
+
+class _TrackingRecordsProvider extends RecordsProvider {
+  int loadCount = 0;
+
+  _TrackingRecordsProvider()
+      : super(exerciseDataSource: _UnusedExerciseDataSource());
+
+  @override
+  Future<void> loadRecords() async {
+    loadCount += 1;
+  }
+}
 
 class _RoutineApiClient extends ApiClient {
   int getCount = 0;
@@ -27,6 +47,8 @@ class _RoutineApiClient extends ApiClient {
         'rest_seconds': 120,
         'warmup_notes': 'Movilidad',
         'notes': 'Pausa en el pecho',
+        'is_completed': false,
+        'completed_at': null,
         'set_details': [
           {
             'set_number': 1,
@@ -62,14 +84,21 @@ class _RoutineApiClient extends ApiClient {
     if (putError != null) throw putError!;
     final updates = (body?['exercises'] as List<dynamic>? ?? const [])
         .cast<Map<String, dynamic>>();
-    final updatedSets = updates.first['set_details'] as List<dynamic>;
+    final update = updates.first;
     final existingExercises = (routine['exercises'] as List<dynamic>)
         .map((item) => Map<String, dynamic>.from(item as Map))
         .toList();
+    final current = existingExercises[0];
+    final nextCompleted = update.containsKey('completed')
+        ? update['completed'] == true
+        : (current['is_completed'] == true);
     existingExercises[0] = {
-      ...existingExercises[0],
+      ...current,
       'id': 'ex-1-v3',
-      'set_details': updatedSets,
+      if (update.containsKey('set_details'))
+        'set_details': update['set_details'] as List<dynamic>,
+      'is_completed': nextCompleted,
+      'completed_at': nextCompleted ? '2026-12-04T18:00:00Z' : null,
     };
     routine = {
       ...routine,
@@ -77,7 +106,7 @@ class _RoutineApiClient extends ApiClient {
       'version_number': 3,
       'exercises': existingExercises,
     };
-    return {'version_number': 3, 'updated_rows': updates.length};
+    return {'version_number': 3, 'updated_rows': updates.length, 'recorded_prs': nextCompleted ? 1 : 0};
   }
 }
 
@@ -138,8 +167,8 @@ void main() {
     expect(find.byTooltip('Editar series'), findsOneWidget);
 
     final table = tester.widget<DataTable>(find.byType(DataTable));
-    // Orden, Ejercicio, Serie 1..N, Notas, Acciones => 4 + N
-    expect(table.columns, hasLength(6));
+    // Estado, Orden, Ejercicio, Serie 1..N, Notas, Acciones => 5 + N
+    expect(table.columns, hasLength(7));
   });
 
   testWidgets('routine table exposes row editing and removal actions',
@@ -170,8 +199,8 @@ void main() {
     );
 
     final table = tester.widget<DataTable>(find.byType(DataTable));
-    // Orden, Ejercicio, Serie 1, Notas, Acciones => 4 + 1
-    expect(table.columns, hasLength(5));
+    // Estado, Orden, Ejercicio, Serie 1, Notas, Acciones => 5 + 1
+    expect(table.columns, hasLength(6));
 
     final editButton = find.byTooltip('Editar ejercicio');
     await tester.ensureVisible(editButton);
@@ -255,9 +284,9 @@ void main() {
 
     final tables = tester.widgetList<DataTable>(find.byType(DataTable)).toList();
     expect(tables, hasLength(2));
-    // Orden, Ejercicio, Serie 1..N, Notas => 3 + N
-    expect(tables[0].columns, hasLength(5));
-    expect(tables[1].columns, hasLength(7));
+    // Estado, Orden, Ejercicio, Serie 1..N, Notas => 4 + N
+    expect(tables[0].columns, hasLength(6));
+    expect(tables[1].columns, hasLength(8));
     expect(find.text('Serie 1'), findsNWidgets(2));
     expect(find.text('Serie 2'), findsNWidgets(2));
     expect(find.text('Serie 3'), findsOneWidget);
@@ -740,7 +769,7 @@ void main() {
   });
 
   testWidgets(
-      'RoutineExerciseEditor setsOnly shows read-only summary, supports add/remove sets and does not overflow on mobile',
+      'RoutineExerciseEditor setsOnly shows read-only summary and target guide without add/remove sets on mobile',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(360, 740));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -801,25 +830,19 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Notas: Controlar bajada'), findsOneWidget);
+    expect(find.text('Objetivo: 90 kg · 6 reps · RPE 7'), findsOneWidget);
+    expect(find.text('Objetivo: 95 kg · 6 reps · RPE 8'), findsOneWidget);
+    expect(find.text('Agregar serie'), findsNothing);
+    expect(find.byTooltip('Quitar serie'), findsNothing);
     expect(find.widgetWithText(TextFormField, 'Sentadilla trasera'), findsNothing);
     expect(find.widgetWithText(TextFormField, 'LUNES - PUSH'), findsNothing);
     // Only 2 sets * 3 fields = 6 TextFormFields
     expect(find.byType(TextFormField), findsNWidgets(6));
 
-    await tester.ensureVisible(find.text('Agregar serie'));
-    await tester.tap(find.text('Agregar serie'));
-    await tester.pumpAndSettle();
-    expect(find.byType(TextFormField), findsNWidgets(9));
-
     final fields = find.byType(TextFormField);
-    await tester.enterText(fields.at(6), '100');
-    await tester.enterText(fields.at(7), '5');
-    await tester.enterText(fields.at(8), '9');
-
-    await tester.ensureVisible(find.byTooltip('Quitar serie').first);
-    await tester.tap(find.byTooltip('Quitar serie').first);
-    await tester.pumpAndSettle();
-    expect(find.byType(TextFormField), findsNWidgets(6));
+    await tester.enterText(fields.at(0), '92.5');
+    await tester.enterText(fields.at(4), '5');
+    await tester.enterText(fields.at(5), '9');
 
     await tester.tap(find.text('Aplicar'));
     await tester.pumpAndSettle();
@@ -829,13 +852,13 @@ void main() {
     expect(result!['set_details'], [
       {
         'set_number': 1,
-        'weight_kg': 95.0,
+        'weight_kg': 92.5,
         'repetitions': 6,
-        'rir_rpe': 8.0,
+        'rir_rpe': 7.0,
       },
       {
         'set_number': 2,
-        'weight_kg': 100.0,
+        'weight_kg': 95.0,
         'repetitions': 5,
         'rir_rpe': 9.0,
       },
@@ -843,12 +866,16 @@ void main() {
   });
 
   testWidgets(
-      'RoutineScreen allows athlete to edit sets directly, calls PUT activeRoutineSets and reloads table',
+      'RoutineScreen allows athlete to edit sets directly, calls PUT activeRoutineSets and reloads table without refreshing RecordsProvider when pending',
       (tester) async {
     final apiClient = _RoutineApiClient();
+    final recordsProvider = _TrackingRecordsProvider();
     await tester.pumpWidget(
-      Provider<ApiClient>.value(
-        value: apiClient,
+      MultiProvider(
+        providers: [
+          Provider<ApiClient>.value(value: apiClient),
+          ChangeNotifierProvider<RecordsProvider>.value(value: recordsProvider),
+        ],
         child: const MaterialApp(home: RoutineScreen()),
       ),
     );
@@ -860,17 +887,13 @@ void main() {
 
     expect(find.text('Editar series'), findsOneWidget);
     expect(find.text('Guardar'), findsOneWidget);
+    expect(find.text('Agregar serie'), findsNothing);
 
     final fields = find.byType(TextFormField);
     await tester.enterText(fields.at(0), '82.5');
-    await tester.ensureVisible(find.text('Agregar serie'));
-    await tester.tap(find.text('Agregar serie'));
-    await tester.pumpAndSettle();
-
-    final expandedFields = find.byType(TextFormField);
-    await tester.enterText(expandedFields.at(6), '85');
-    await tester.enterText(expandedFields.at(7), '6');
-    await tester.enterText(expandedFields.at(8), '9');
+    await tester.enterText(fields.at(3), '85');
+    await tester.enterText(fields.at(4), '6');
+    await tester.enterText(fields.at(5), '9');
 
     await tester.tap(find.text('Guardar'));
     await tester.pumpAndSettle();
@@ -890,12 +913,6 @@ void main() {
             },
             {
               'set_number': 2,
-              'weight_kg': 77.5,
-              'repetitions': 8,
-              'rir_rpe': 8.0,
-            },
-            {
-              'set_number': 3,
               'weight_kg': 85.0,
               'repetitions': 6,
               'rir_rpe': 9.0,
@@ -905,8 +922,9 @@ void main() {
       ],
     });
     expect(apiClient.getCount, 2);
-    expect(find.text('82.5 · 8 · 7.0'), findsOneWidget);
-    expect(find.text('85.0 · 6 · 9.0'), findsOneWidget);
+    expect(recordsProvider.loadCount, 0);
+    expect(find.text('82.5 · 8 · 7'), findsOneWidget);
+    expect(find.text('85 · 6 · 9'), findsOneWidget);
     expect(find.text('Series actualizadas en tu rutina.'), findsOneWidget);
   });
 
@@ -935,13 +953,8 @@ void main() {
 
     final fields = find.byType(TextFormField);
     await tester.enterText(fields.at(0), '99');
-    await tester.ensureVisible(find.text('Agregar serie'));
-    await tester.tap(find.text('Agregar serie'));
-    await tester.pumpAndSettle();
-
-    final expandedFields = find.byType(TextFormField);
-    await tester.enterText(expandedFields.at(6), '105');
-    await tester.enterText(expandedFields.at(7), '4');
+    await tester.enterText(fields.at(3), '105');
+    await tester.enterText(fields.at(4), '4');
 
     await tester.tap(find.text('Guardar'));
     await tester.pumpAndSettle();
@@ -955,10 +968,425 @@ void main() {
     expect(find.widgetWithText(TextFormField, '4'), findsOneWidget);
     expect(apiClient.getCount, 1);
   });
+
+  testWidgets(
+      'RoutineExerciseEditor coach mode supports rep ranges, optional KG/RPE and validates inverted ranges and RPE 1..10',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(600, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    Map<String, dynamic>? result;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: ElevatedButton(
+              onPressed: () async {
+                result = await showDialog<Map<String, dynamic>>(
+                  context: context,
+                  builder: (_) => const RoutineExerciseEditor(
+                    exercise: {
+                      'id': 'coach-ex-1',
+                      'week_number': 1,
+                      'day_number': 1,
+                      'day': 'LUNES - PUSH',
+                      'sort_order': 1,
+                      'exercise_name': 'Press inclinado',
+                      'set_details': [
+                        {
+                          'set_number': 1,
+                          'weight_kg': null,
+                          'repetitions': '8-10',
+                          'rir_rpe': null,
+                        },
+                      ],
+                    },
+                  ),
+                );
+              },
+              child: const Text('Abrir coach'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Abrir coach'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('KG (opc.)'), findsOneWidget);
+    expect(find.text('RPE (opc.)'), findsOneWidget);
+
+    final fields = find.byType(TextFormField);
+    // Test invalid inverted range & invalid RPE 0
+    await tester.enterText(fields.at(7), '12-8');
+    await tester.enterText(fields.at(8), '0');
+    await tester.tap(find.text('Aplicar'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('El rango debe ir de menor a mayor (ej. 8-10).'),
+      findsOneWidget,
+    );
+    expect(find.text('RPE debe estar entre 1 y 10.'), findsOneWidget);
+    expect(result, isNull);
+
+    // Test RPE 11 rejected
+    await tester.enterText(fields.at(7), '8 - 10');
+    await tester.enterText(fields.at(8), '11');
+    await tester.tap(find.text('Aplicar'));
+    await tester.pumpAndSettle();
+    expect(find.text('RPE debe estar entre 1 y 10.'), findsOneWidget);
+
+    // Clear RPE (optional) and keep normalized range
+    await tester.enterText(fields.at(8), '');
+    await tester.tap(find.text('Aplicar'));
+    await tester.pumpAndSettle();
+
+    expect(result, isNotNull);
+    expect(result!['id'], 'coach-ex-1');
+    expect(result!['set_details'], [
+      {
+        'set_number': 1,
+        'weight_kg': null,
+        'repetitions': '8-10',
+        'rir_rpe': null,
+      },
+    ]);
+  });
+
+  testWidgets(
+      'RoutineExerciseEditor setsOnly clears range reps into hint, requires KG/single reps/RPE 1..10 on mobile',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360, 740));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    Map<String, dynamic>? result;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: ElevatedButton(
+              onPressed: () async {
+                result = await showDialog<Map<String, dynamic>>(
+                  context: context,
+                  builder: (_) => const RoutineExerciseEditor(
+                    setsOnly: true,
+                    completing: true,
+                    exercise: {
+                      'week_number': 1,
+                      'day_number': 1,
+                      'day': 'LUNES',
+                      'sort_order': 1,
+                      'exercise_name': 'Press con mancuernas',
+                      'set_details': [
+                        {
+                          'set_number': 1,
+                          'weight_kg': null,
+                          'repetitions': '8-10',
+                          'rir_rpe': null,
+                        },
+                      ],
+                    },
+                  ),
+                );
+              },
+              child: const Text('Abrir completar'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Abrir completar'));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('Completar ejercicio'), findsOneWidget);
+    expect(find.text('Guardar y completar'), findsOneWidget);
+    expect(find.text('Objetivo: 8-10 reps'), findsOneWidget);
+
+    final fields = find.byType(TextFormField);
+    expect(tester.widget<TextFormField>(fields.at(1)).controller!.text, isEmpty);
+
+    // Reject empty KG, range reps, and RPE 11
+    await tester.enterText(fields.at(1), '8-10');
+    await tester.enterText(fields.at(2), '11');
+    await tester.tap(find.text('Guardar y completar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Completa KG.'), findsOneWidget);
+    expect(
+      find.text('Repeticiones debe ser un entero positivo.'),
+      findsOneWidget,
+    );
+    expect(find.text('RPE debe estar entre 1 y 10.'), findsOneWidget);
+
+    // Valid values pass
+    await tester.enterText(fields.at(0), '24');
+    await tester.enterText(fields.at(1), '9');
+    await tester.enterText(fields.at(2), '8.5');
+    await tester.tap(find.text('Guardar y completar'));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(result!['set_details'], [
+      {
+        'set_number': 1,
+        'weight_kg': 24.0,
+        'repetitions': 9,
+        'rir_rpe': 8.5,
+      },
+    ]);
+  });
+
+  testWidgets(
+      'RoutineTable shows completion icons before Orden, range format with em-dash, and X/Y completion counter',
+      (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: RoutineTable(
+            exercises: [
+              {
+                'week_number': 1,
+                'day_number': 1,
+                'day': 'LUNES - PUSH',
+                'sort_order': 1,
+                'exercise_name': 'Press banca',
+                'is_completed': true,
+                'completed_at': '2026-12-04T10:00:00Z',
+                'set_details': [
+                  {
+                    'set_number': 1,
+                    'weight_kg': 80.0,
+                    'repetitions': 8,
+                    'rir_rpe': 8.0,
+                  },
+                ],
+              },
+              {
+                'week_number': 1,
+                'day_number': 1,
+                'day': 'LUNES - PUSH',
+                'sort_order': 2,
+                'exercise_name': 'Aperturas',
+                'is_completed': false,
+                'completed_at': null,
+                'set_details': [
+                  {
+                    'set_number': 1,
+                    'weight_kg': null,
+                    'repetitions': '8-10',
+                    'rir_rpe': null,
+                  },
+                ],
+              },
+            ],
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('2 ejercicios · 1/2 completados'), findsOneWidget);
+    expect(find.text('80 · 8 · 8'), findsOneWidget);
+    expect(find.text('— · 8-10'), findsOneWidget);
+    expect(find.byIcon(Icons.check_circle), findsOneWidget);
+    expect(find.byIcon(Icons.radio_button_unchecked), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.byIcon(Icons.check_circle)).dx,
+      lessThan(tester.getTopLeft(find.text('1')).dx),
+    );
+  });
+
+  testWidgets(
+      'RoutineScreen supports 1-tap complete, modal completion when range/missing fields, unmark, and refreshes RecordsProvider',
+      (tester) async {
+    final apiClient = _RoutineApiClient();
+    final recordsProvider = _TrackingRecordsProvider();
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          Provider<ApiClient>.value(value: apiClient),
+          ChangeNotifierProvider<RecordsProvider>.value(value: recordsProvider),
+        ],
+        child: const MaterialApp(home: RoutineScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 1. Complete ready exercise in 1 tap
+    await tester.tap(find.byTooltip('Marcar como completado'));
+    await tester.pumpAndSettle();
+
+    expect(apiClient.lastPutBody, {
+      'expected_version_id': 'version-1',
+      'exercises': [
+        {
+          'exercise_id': 'ex-1',
+          'completed': true,
+        },
+      ],
+    });
+    expect(recordsProvider.loadCount, 1);
+    expect(
+      find.text('Ejercicio completado y progreso registrado.'),
+      findsOneWidget,
+    );
+    expect(find.byTooltip('Desmarcar ejercicio'), findsOneWidget);
+
+    // 2. Unmark completed exercise in 1 tap
+    await tester.tap(find.byTooltip('Desmarcar ejercicio'));
+    await tester.pumpAndSettle();
+
+    expect(apiClient.lastPutBody, {
+      'expected_version_id': 'version-2',
+      'exercises': [
+        {
+          'exercise_id': 'ex-1-v3',
+          'completed': false,
+        },
+      ],
+    });
+    expect(recordsProvider.loadCount, 2);
+    expect(find.text('Ejercicio desmarcado y PRs removidos.'), findsOneWidget);
+    expect(find.byTooltip('Marcar como completado'), findsOneWidget);
+
+    // 3. Tapping check on incomplete/range exercise opens modal in completing mode
+    apiClient.routine = {
+      'id': 'version-3',
+      'version_number': 4,
+      'exercises': [
+        {
+          'id': 'ex-range',
+          'week_number': 1,
+          'day_number': 1,
+          'day': 'LUNES - PUSH',
+          'sort_order': 1,
+          'exercise_name': 'Press inclinado',
+          'is_completed': false,
+          'completed_at': null,
+          'set_details': [
+            {
+              'set_number': 1,
+              'weight_kg': null,
+              'repetitions': '8-10',
+              'rir_rpe': null,
+            },
+          ],
+        },
+      ],
+    };
+    await tester.tap(find.byTooltip('Actualizar rutina'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Marcar como completado'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Completar ejercicio'), findsOneWidget);
+    expect(find.text('Guardar y completar'), findsOneWidget);
+
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), '60');
+    await tester.enterText(fields.at(1), '9');
+    await tester.enterText(fields.at(2), '8');
+    await tester.tap(find.text('Guardar y completar'));
+    await tester.pumpAndSettle();
+
+    expect(apiClient.lastPutBody, {
+      'expected_version_id': 'version-3',
+      'exercises': [
+        {
+          'exercise_id': 'ex-range',
+          'set_details': [
+            {
+              'set_number': 1,
+              'weight_kg': 60.0,
+              'repetitions': 9,
+              'rir_rpe': 8.0,
+            },
+          ],
+          'completed': true,
+        },
+      ],
+    });
+    expect(recordsProvider.loadCount, 3);
+    expect(
+      find.text('Ejercicio completado y progreso registrado.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets(
+      'AthleteDetailScreen preserves exercise id on coach save and seeds default reps for new exercise',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1200, 1200));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final apiClient = _AthleteDetailApiClient([
+      {
+        ..._exercise(
+          weekNumber: 1,
+          dayNumber: 1,
+          day: 'LUNES - PUSH',
+          sortOrder: 1,
+          name: 'Press banca',
+        ),
+        'id': 'existing-ex-id',
+        'is_completed': true,
+        'completed_at': '2026-12-04T10:00:00Z',
+      },
+    ]);
+
+    await tester.pumpWidget(
+      Provider<ApiClient>.value(
+        value: apiClient,
+        child: const MaterialApp(
+          home: AthleteDetailScreen(
+            athleteId: 'athlete-1',
+            relationshipId: 'rel-1',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Editar rutina'));
+    await tester.pump();
+    await tester.tap(find.text('Agregar ejercicio'));
+    await tester.pumpAndSettle();
+
+    expect(find.widgetWithText(TextFormField, '8'), findsOneWidget);
+    final dialogFields = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(TextFormField),
+    );
+    await tester.enterText(dialogFields.at(4), 'Fondos');
+    await tester.tap(find.text('Aplicar'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Guardar cambios'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('Guardar cambios'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final sentExercises =
+        (apiClient.lastPutBody!['exercises'] as List<dynamic>)
+            .cast<Map<String, dynamic>>();
+    expect(sentExercises, hasLength(2));
+    expect(sentExercises[0]['id'], 'existing-ex-id');
+    expect(sentExercises[1].containsKey('id'), isFalse);
+    expect(sentExercises[1]['exercise_name'], 'Fondos');
+  });
 }
 
 class _AthleteDetailApiClient extends ApiClient {
   final List<Map<String, dynamic>> exercises;
+  Map<String, dynamic>? lastPutBody;
 
   _AthleteDetailApiClient(this.exercises);
 
@@ -975,4 +1403,16 @@ class _AthleteDetailApiClient extends ApiClient {
           'exercises': exercises,
         },
       };
+
+  @override
+  Future<dynamic> put(
+    String url, {
+    Map<String, dynamic>? body,
+    Map<String, String>? headers,
+  }) async {
+    lastPutBody = body;
+    final sent = (body?['exercises'] as List<dynamic>? ?? const [])
+        .cast<Map<String, dynamic>>();
+    return {'version_number': 2, 'updated_rows': sent.length};
+  }
 }

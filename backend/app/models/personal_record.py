@@ -13,6 +13,7 @@ class PersonalRecordModel(BaseModel):
     exercise_name: str
     exercise_id: Optional[str] = None
     routine_exercise_id: Optional[str] = None
+    routine_exercise_lineage_id: Optional[str] = None
     weight_kg: float
     reps: int = 1
     record_date: date

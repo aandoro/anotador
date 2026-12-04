@@ -3,8 +3,9 @@ import io
 import math
 import re
 import unicodedata
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any
+from uuid import uuid4
 
 from fastapi import HTTPException, UploadFile
 from openpyxl import Workbook, load_workbook
@@ -12,6 +13,10 @@ from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.utils import get_column_letter
 
 from app.repositories.exercise_repository import ExerciseRepository, get_exercise_repository
+from app.repositories.personal_record_repository import (
+    PersonalRecordRepository,
+    get_personal_record_repository,
+)
 from app.repositories.routine_repository import (
     RoutineRepository,
     RoutineVersionConflictError,
@@ -25,6 +30,12 @@ from app.schemas.routine import (
     RoutineUpdateRequest,
 )
 from app.schemas.user import UserProfileResponse
+from app.utils.routine_parsing import (
+    format_pr_notes,
+    parse_athlete_repetitions,
+    parse_coach_repetitions,
+    sanitize_pr_exercise_name,
+)
 
 MAX_WORKBOOK_BYTES = 5 * 1024 * 1024
 LEGACY_HEADERS = [
@@ -59,10 +70,20 @@ class RoutineService:
         routine_repository: RoutineRepository | None = None,
         trainer_repository: TrainerRepository | None = None,
         exercise_repository: ExerciseRepository | None = None,
+        personal_record_repository: PersonalRecordRepository | None = None,
     ):
         self.routines = routine_repository or get_routine_repository()
         self.trainers = trainer_repository or get_trainer_repository()
         self.exercises = exercise_repository or get_exercise_repository()
+        self.records = personal_record_repository or get_personal_record_repository()
+
+    @staticmethod
+    def _iso_datetime(value: Any) -> str | None:
+        if value is None:
+            return None
+        if isinstance(value, datetime):
+            return value.isoformat()
+        return str(value)
 
     async def _authorize(self, user: UserProfileResponse, athlete_id: str) -> None:
         if user.role != "coach":
@@ -105,10 +126,20 @@ class RoutineService:
                 detail="La rutina cambió desde que la abriste. Actualiza la pantalla antes de guardar.",
             )
 
+        raw_existing = (
+            active.exercises
+            if hasattr(active, "exercises")
+            else active.get("exercises") or []
+        )
+        existing_by_id: dict[str, dict[str, Any]] = {}
+        for item in raw_existing:
+            item_dict = item.model_dump() if hasattr(item, "model_dump") else dict(item)
+            if item_dict.get("id") is not None:
+                existing_by_id[str(item_dict["id"])] = item_dict
+
         parsed: list[dict[str, Any]] = []
         session_names: dict[tuple[int, int], str] = {}
         warmups: dict[tuple[int, int], str | None] = {}
-        exercise_orders: set[tuple[int, int, int]] = set()
         for exercise in payload.exercises:
             day = exercise.day.strip()
             exercise_name = exercise.exercise_name.strip()
@@ -139,14 +170,23 @@ class RoutineService:
             else:
                 warmups.setdefault(session_key, None)
 
-            order_key = (*session_key, exercise.sort_order)
-            if order_key in exercise_orders:
-                raise HTTPException(
-                    status_code=422,
-                    detail="El orden del ejercicio no puede repetirse dentro del mismo día.",
-                )
-            exercise_orders.add(order_key)
             first_set = exercise.set_details[0]
+            _, first_reps_min = parse_coach_repetitions(first_set.repetitions)
+            existing = (
+                existing_by_id.get(str(exercise.id))
+                if exercise.id is not None
+                else None
+            )
+            lineage_id = (
+                str(existing["lineage_id"])
+                if existing and existing.get("lineage_id")
+                else str(uuid4())
+            )
+            completed_at = (
+                self._iso_datetime(existing.get("completed_at"))
+                if existing
+                else None
+            )
             parsed.append({
                 "week_number": exercise.week_number,
                 "day_number": exercise.day_number,
@@ -154,12 +194,14 @@ class RoutineService:
                 "sort_order": exercise.sort_order,
                 "exercise_name": exercise_name,
                 "sets": len(exercise.set_details),
-                "repetitions": first_set.repetitions,
+                "repetitions": first_reps_min,
                 "weight_kg": first_set.weight_kg,
                 "rir_rpe": first_set.rir_rpe,
                 "rest_seconds": exercise.rest_seconds,
                 "notes": exercise.notes.strip() if exercise.notes else None,
                 "warmup_notes": clean_warmup,
+                "lineage_id": lineage_id,
+                "completed_at": completed_at,
                 "set_details": [
                     item.model_dump() for item in exercise.set_details
                 ],
@@ -223,7 +265,7 @@ class RoutineService:
                 detail="La rutina cambió desde que la abriste. Actualiza la pantalla antes de guardar.",
             )
 
-        updates_by_id: dict[str, list[Any]] = {}
+        updates_by_id: dict[str, Any] = {}
         for item in payload.exercises:
             exercise_id = str(item.exercise_id)
             if exercise_id in updates_by_id:
@@ -231,7 +273,7 @@ class RoutineService:
                     status_code=422,
                     detail="No se puede repetir el mismo ejercicio en la actualización.",
                 )
-            updates_by_id[exercise_id] = item.set_details
+            updates_by_id[exercise_id] = item
 
         raw_exercises = (
             active.exercises
@@ -259,10 +301,26 @@ class RoutineService:
             )
 
         merged_exercises: list[dict[str, Any]] = []
+        sync_candidates: list[tuple[Any, dict[str, Any], bool, bool]] = []
         for exercise in active_exercises:
             exercise_id = (
                 str(exercise.get("id")) if exercise.get("id") is not None else None
             )
+            lineage_id = str(exercise.get("lineage_id") or uuid4())
+            was_completed = exercise.get("completed_at") is not None
+            raw_existing_details = exercise.get("set_details") or [
+                {
+                    "set_number": set_number,
+                    "weight_kg": exercise.get("weight_kg"),
+                    "repetitions": exercise["repetitions"],
+                    "rir_rpe": exercise.get("rir_rpe"),
+                }
+                for set_number in range(1, exercise["sets"] + 1)
+            ]
+            existing_details = [
+                item.model_dump() if hasattr(item, "model_dump") else dict(item)
+                for item in raw_existing_details
+            ]
             base_exercise = {
                 "week_number": exercise.get("week_number") or 1,
                 "day_number": exercise.get("day_number") or 1,
@@ -272,45 +330,142 @@ class RoutineService:
                 "rest_seconds": exercise.get("rest_seconds"),
                 "notes": exercise.get("notes"),
                 "warmup_notes": exercise.get("warmup_notes"),
+                "lineage_id": lineage_id,
             }
             if exercise_id in updates_by_id:
-                new_sets = updates_by_id[exercise_id]
-                first_set = new_sets[0]
-                merged_exercises.append({
+                item = updates_by_id[exercise_id]
+                effective_completed = (
+                    item.completed if item.completed is not None else was_completed
+                )
+                if item.set_details is not None:
+                    if len(item.set_details) != len(existing_details):
+                        raise HTTPException(
+                            status_code=422,
+                            detail="No puedes agregar ni quitar series de un ejercicio asignado.",
+                        )
+                    new_set_details: list[dict[str, Any]] = []
+                    for idx, new_set in enumerate(item.set_details):
+                        prev_set = existing_details[idx]
+                        if prev_set.get("target_repetitions") is not None:
+                            target_weight = prev_set.get("target_weight_kg")
+                            target_reps = prev_set.get("target_repetitions")
+                            target_rpe = prev_set.get("target_rir_rpe")
+                        else:
+                            target_weight = prev_set.get("weight_kg")
+                            target_reps = prev_set.get("repetitions")
+                            target_rpe = prev_set.get("rir_rpe")
+                        new_set_details.append({
+                            "set_number": new_set.set_number,
+                            "weight_kg": float(new_set.weight_kg),
+                            "repetitions": int(new_set.repetitions),
+                            "rir_rpe": float(new_set.rir_rpe),
+                            "target_weight_kg": target_weight,
+                            "target_repetitions": target_reps,
+                            "target_rir_rpe": target_rpe,
+                        })
+                else:
+                    if effective_completed:
+                        if not existing_details:
+                            raise HTTPException(
+                                status_code=422,
+                                detail=(
+                                    "Completa KG, repeticiones (valor único) y RPE (1-10) "
+                                    "en todas las series antes de marcar como terminado."
+                                ),
+                            )
+                        validated_sets: list[dict[str, Any]] = []
+                        for s in existing_details:
+                            w = s.get("weight_kg")
+                            r = s.get("repetitions")
+                            rpe = s.get("rir_rpe")
+                            try:
+                                if (
+                                    w is None
+                                    or isinstance(w, bool)
+                                    or not math.isfinite(float(w))
+                                    or float(w) < 0
+                                ):
+                                    raise ValueError("invalid weight")
+                                parsed_rep = parse_athlete_repetitions(r)
+                                if (
+                                    rpe is None
+                                    or isinstance(rpe, bool)
+                                    or not math.isfinite(float(rpe))
+                                    or float(rpe) < 1
+                                    or float(rpe) > 10
+                                ):
+                                    raise ValueError("invalid rpe")
+                            except ValueError as exc:
+                                raise HTTPException(
+                                    status_code=422,
+                                    detail=(
+                                        "Completa KG, repeticiones (valor único) y RPE (1-10) "
+                                        "en todas las series antes de marcar como terminado."
+                                    ),
+                                ) from exc
+                            if s.get("target_repetitions") is not None:
+                                target_weight = s.get("target_weight_kg")
+                                target_reps = s.get("target_repetitions")
+                                target_rpe = s.get("target_rir_rpe")
+                            else:
+                                target_weight = float(w)
+                                target_reps = parsed_rep
+                                target_rpe = float(rpe)
+                            validated_sets.append({
+                                "set_number": s["set_number"],
+                                "weight_kg": float(w),
+                                "repetitions": parsed_rep,
+                                "rir_rpe": float(rpe),
+                                "target_weight_kg": target_weight,
+                                "target_repetitions": target_reps,
+                                "target_rir_rpe": target_rpe,
+                            })
+                        new_set_details = validated_sets
+                    else:
+                        new_set_details = existing_details
+
+                new_completed_at = (
+                    (
+                        self._iso_datetime(exercise.get("completed_at"))
+                        or datetime.now(timezone.utc).isoformat()
+                    )
+                    if effective_completed
+                    else None
+                )
+                first_set = new_set_details[0] if new_set_details else {}
+                root_reps = (
+                    parse_coach_repetitions(first_set["repetitions"])[1]
+                    if first_set.get("repetitions") is not None
+                    else exercise["repetitions"]
+                )
+                merged_entry = {
                     **base_exercise,
-                    "sets": len(new_sets),
-                    "repetitions": first_set.repetitions,
-                    "weight_kg": first_set.weight_kg,
-                    "rir_rpe": first_set.rir_rpe,
-                    "set_details": [item.model_dump() for item in new_sets],
-                })
+                    "sets": len(new_set_details) if new_set_details else exercise["sets"],
+                    "repetitions": root_reps,
+                    "weight_kg": first_set.get("weight_kg"),
+                    "rir_rpe": first_set.get("rir_rpe"),
+                    "completed_at": new_completed_at,
+                    "set_details": new_set_details,
+                }
+                merged_exercises.append(merged_entry)
+                sync_candidates.append(
+                    (item, merged_entry, was_completed, effective_completed)
+                )
             else:
-                existing_details = exercise.get("set_details") or [
-                    {
-                        "set_number": set_number,
-                        "weight_kg": exercise["weight_kg"],
-                        "repetitions": exercise["repetitions"],
-                        "rir_rpe": exercise.get("rir_rpe"),
-                    }
-                    for set_number in range(1, exercise["sets"] + 1)
-                ]
-                normalized_details = [
-                    item.model_dump() if hasattr(item, "model_dump") else dict(item)
-                    for item in existing_details
-                ]
-                first_existing = normalized_details[0] if normalized_details else {}
+                first_existing = existing_details[0] if existing_details else {}
+                root_reps = (
+                    exercise["repetitions"]
+                    if "repetitions" in exercise
+                    else parse_coach_repetitions(first_existing.get("repetitions"))[1]
+                )
                 merged_exercises.append({
                     **base_exercise,
                     "sets": (
                         exercise["sets"]
                         if "sets" in exercise
-                        else len(normalized_details)
+                        else len(existing_details)
                     ),
-                    "repetitions": (
-                        exercise["repetitions"]
-                        if "repetitions" in exercise
-                        else first_existing.get("repetitions")
-                    ),
+                    "repetitions": root_reps,
                     "weight_kg": (
                         exercise["weight_kg"]
                         if "weight_kg" in exercise
@@ -321,7 +476,8 @@ class RoutineService:
                         if "rir_rpe" in exercise
                         else first_existing.get("rir_rpe")
                     ),
-                    "set_details": normalized_details,
+                    "completed_at": self._iso_datetime(exercise.get("completed_at")),
+                    "set_details": existing_details,
                 })
 
         try:
@@ -341,6 +497,123 @@ class RoutineService:
             raise HTTPException(
                 status_code=503, detail="No se pudieron guardar los cambios de rutina"
             ) from exc
+
+        version_id = version.id if hasattr(version, "id") else version.get("id")
+        new_exercise_ids_by_lineage: dict[str, str] = {}
+        if version_id and hasattr(self.routines, "list_exercises_for_version"):
+            try:
+                created_exercises = await asyncio.to_thread(
+                    self.routines.list_exercises_for_version, str(version_id)
+                )
+                for row in created_exercises or []:
+                    if row.get("lineage_id") and row.get("id"):
+                        new_exercise_ids_by_lineage[str(row["lineage_id"])] = str(
+                            row["id"]
+                        )
+            except Exception:
+                new_exercise_ids_by_lineage = {}
+
+        catalog_ids_by_name: dict[str, str | None] = {}
+        try:
+            catalog = await asyncio.to_thread(self.exercises.list_catalog)
+            for catalog_ex in catalog or []:
+                name = getattr(catalog_ex, "name", None)
+                ex_id = getattr(catalog_ex, "id", None)
+                if isinstance(name, str) and name.strip():
+                    catalog_ids_by_name[name.strip().casefold()] = (
+                        str(ex_id) if ex_id is not None else None
+                    )
+        except Exception:
+            catalog_ids_by_name = {}
+
+        recorded_prs = 0
+        for item, merged_entry, was_completed, effective_completed in sync_candidates:
+            lineage_id = merged_entry["lineage_id"]
+            if effective_completed:
+                best_by_reps: dict[int, dict[str, Any]] = {}
+                for s in merged_entry["set_details"]:
+                    w = s.get("weight_kg")
+                    if w is None or float(w) <= 0:
+                        continue
+                    reps = int(s["repetitions"])
+                    rpe = (
+                        float(s["rir_rpe"])
+                        if s.get("rir_rpe") is not None
+                        else 0.0
+                    )
+                    current_best = best_by_reps.get(reps)
+                    if current_best is None:
+                        best_by_reps[reps] = s
+                    else:
+                        best_w = float(current_best["weight_kg"])
+                        best_rpe = (
+                            float(current_best["rir_rpe"])
+                            if current_best.get("rir_rpe") is not None
+                            else 0.0
+                        )
+                        if (float(w), rpe) > (best_w, best_rpe):
+                            best_by_reps[reps] = s
+
+                clean_name = sanitize_pr_exercise_name(merged_entry["exercise_name"])
+                if clean_name is not None:
+                    completed_at_str = merged_entry.get("completed_at")
+                    if completed_at_str:
+                        try:
+                            record_date = datetime.fromisoformat(completed_at_str).date()
+                        except ValueError:
+                            record_date = date.today()
+                    else:
+                        record_date = date.today()
+                    catalog_exercise_id = catalog_ids_by_name.get(clean_name.casefold())
+                    routine_ex_id = new_exercise_ids_by_lineage.get(lineage_id)
+                    pr_records = [
+                        {
+                            "user_id": user.id,
+                            "exercise_name": clean_name,
+                            "exercise_id": catalog_exercise_id,
+                            "routine_exercise_id": routine_ex_id,
+                            "routine_exercise_lineage_id": lineage_id,
+                            "weight_kg": float(best_set["weight_kg"]),
+                            "reps": reps,
+                            "record_date": record_date,
+                            "notes": format_pr_notes(
+                                merged_entry,
+                                (
+                                    float(best_set["rir_rpe"])
+                                    if best_set.get("rir_rpe") is not None
+                                    else None
+                                ),
+                            ),
+                        }
+                        for reps, best_set in sorted(best_by_reps.items())
+                    ]
+                    try:
+                        await asyncio.to_thread(
+                            self.records.replace_by_routine_lineage,
+                            user.id,
+                            lineage_id,
+                            pr_records,
+                        )
+                    except Exception as exc:
+                        raise HTTPException(
+                            status_code=503,
+                            detail="No se pudieron sincronizar los récords personales",
+                        ) from exc
+                    recorded_prs += len(pr_records)
+            elif was_completed or item.completed is False:
+                try:
+                    await asyncio.to_thread(
+                        self.records.replace_by_routine_lineage,
+                        user.id,
+                        lineage_id,
+                        [],
+                    )
+                except Exception as exc:
+                    raise HTTPException(
+                        status_code=503,
+                        detail="No se pudieron limpiar los récords personales",
+                    ) from exc
+
         version_number = (
             version.version_number
             if hasattr(version, "version_number")
@@ -349,6 +622,7 @@ class RoutineService:
         return RoutineSaveResponse(
             version_number=version_number,
             updated_rows=len(updates_by_id),
+            recorded_prs=recorded_prs,
         )
 
     async def export(self, user: UserProfileResponse, athlete_id: str) -> tuple[bytes, str]:
@@ -393,7 +667,7 @@ class RoutineService:
             set_details = item.get("set_details") or [
                 {
                     "set_number": set_number,
-                    "weight_kg": item["weight_kg"],
+                    "weight_kg": item.get("weight_kg"),
                     "repetitions": item["repetitions"],
                     "rir_rpe": item.get("rir_rpe"),
                 }
@@ -409,8 +683,8 @@ class RoutineService:
                     None,
                 )
                 set_values.extend([
-                    detail["weight_kg"] if detail else None,
-                    detail["repetitions"] if detail else None,
+                    detail.get("weight_kg") if detail else None,
+                    detail.get("repetitions") if detail else None,
                     detail.get("rir_rpe") if detail else None,
                 ])
             sheet.append([
@@ -424,6 +698,16 @@ class RoutineService:
                 item.get("notes"),
                 *set_values,
             ])
+        rep_columns = [
+            len(BASE_HEADERS) + (set_number - 1) * 3 + 2
+            for set_number in range(1, set_count + 1)
+        ]
+        max_format_row = max(len(exercises) + 1, 2)
+        for rep_col in rep_columns:
+            col_letter = get_column_letter(rep_col)
+            sheet.column_dimensions[col_letter].number_format = "@"
+            for row_idx in range(2, max_format_row + 1):
+                sheet.cell(row=row_idx, column=rep_col).number_format = "@"
         for column_number, header in enumerate(headers, start=1):
             sheet.column_dimensions[get_column_letter(column_number)].width = max(
                 16, min(len(header) + 2, 28)
@@ -571,7 +855,6 @@ class RoutineService:
         errors: list[dict[str, Any]] = []
         base_count = len(BASE_HEADERS)
         sessions: dict[tuple[int, int], tuple[str, str | None]] = {}
-        exercise_orders: set[tuple[int, int, int]] = set()
 
         def error(row_number: int, field: str, message: str):
             errors.append({"row": row_number, "field": field, "message": message})
@@ -628,22 +911,40 @@ class RoutineService:
                         f"Serie {set_number}",
                         "No puede haber una serie cargada después de una serie vacía.",
                     )
-                if not cls._number(weight) or weight < 0:
-                    error(row_number, f"Serie {set_number} - KG", "Debe ser un número mayor o igual a cero.")
-                if not cls._number(repetitions) or int(repetitions) != repetitions or repetitions <= 0:
-                    error(row_number, f"Serie {set_number} - Repeticiones", "Debe ser un entero positivo.")
-                if not cls._blank(rir_rpe) and not cls._number(rir_rpe):
-                    error(row_number, f"Serie {set_number} - RPE", "Debe ser un número.")
-                if (
-                    cls._number(weight) and weight >= 0
-                    and cls._number(repetitions) and int(repetitions) == repetitions and repetitions > 0
-                    and (cls._blank(rir_rpe) or cls._number(rir_rpe))
-                ):
+                valid_set = True
+                parsed_weight: float | None = None
+                if not cls._blank(weight):
+                    if not cls._number(weight) or weight < 0:
+                        error(row_number, f"Serie {set_number} - KG", "Debe ser un número mayor o igual a cero.")
+                        valid_set = False
+                    else:
+                        parsed_weight = float(weight)
+
+                parsed_reps: int | str | None = None
+                if cls._blank(repetitions):
+                    error(row_number, f"Serie {set_number} - Repeticiones", "Las repeticiones son obligatorias.")
+                    valid_set = False
+                else:
+                    try:
+                        parsed_reps, _ = parse_coach_repetitions(repetitions)
+                    except ValueError as exc:
+                        error(row_number, f"Serie {set_number} - Repeticiones", str(exc))
+                        valid_set = False
+
+                parsed_rpe: float | None = None
+                if not cls._blank(rir_rpe):
+                    if not cls._number(rir_rpe) or rir_rpe < 1 or rir_rpe > 10:
+                        error(row_number, f"Serie {set_number} - RPE", "Debe ser un número entre 1 y 10.")
+                        valid_set = False
+                    else:
+                        parsed_rpe = float(rir_rpe)
+
+                if valid_set and parsed_reps is not None:
                     set_details.append({
                         "set_number": set_number,
-                        "weight_kg": float(weight),
-                        "repetitions": int(repetitions),
-                        "rir_rpe": float(rir_rpe) if not cls._blank(rir_rpe) else None,
+                        "weight_kg": parsed_weight,
+                        "repetitions": parsed_reps,
+                        "rir_rpe": parsed_rpe,
                     })
             if not set_details:
                 error(row_number, "Series", "Debe cargar al menos una serie completa.")
@@ -674,22 +975,15 @@ class RoutineService:
                     "Entrada en calor",
                     "La entrada en calor debe ser igual en todas las filas del mismo día.",
                 )
-            order_key = (int(week_number), int(day_number), int(order))
-            if order_key in exercise_orders:
-                error(
-                    row_number,
-                    "Orden",
-                    "El orden del ejercicio no puede repetirse dentro del mismo día.",
-                )
             if len(errors) != row_error_start:
                 continue
             sessions[session_key] = (
                 session_name,
                 clean_warmup or (previous_session[1] if previous_session else None),
             )
-            exercise_orders.add(order_key)
 
             first_set = set_details[0]
+            _, first_reps_min = parse_coach_repetitions(first_set["repetitions"])
             parsed.append({
                 "week_number": int(week_number),
                 "day_number": int(day_number),
@@ -698,7 +992,7 @@ class RoutineService:
                 "sort_order": int(order),
                 "exercise_name": exercise.strip(),
                 "sets": len(set_details),
-                "repetitions": first_set["repetitions"],
+                "repetitions": first_reps_min,
                 "weight_kg": first_set["weight_kg"],
                 "rir_rpe": first_set["rir_rpe"],
                 "rest_seconds": (
