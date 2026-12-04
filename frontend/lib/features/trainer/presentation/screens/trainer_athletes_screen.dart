@@ -144,6 +144,7 @@ class _AthleteDetailScreenState extends State<AthleteDetailScreen> {
   Map<String, dynamic>? _detail;
   List<Map<String, dynamic>>? _routineDraft;
   bool _editingRoutine = false;
+  int? _selectedRoutineWeek;
   String? _error;
   bool _busy = false;
 
@@ -240,17 +241,29 @@ class _AthleteDetailScreenState extends State<AthleteDetailScreen> {
 
   Future<void> _addRoutineExercise() async {
     final exercises = _routineDraft!;
-    final first = exercises.isEmpty ? null : exercises.first;
+    final availableWeeks = RoutineTable.availableWeeksOf(exercises);
+    final defaultWeek = (_selectedRoutineWeek != null &&
+            availableWeeks.contains(_selectedRoutineWeek))
+        ? _selectedRoutineWeek!
+        : (availableWeeks.isNotEmpty ? availableWeeks.first : 1);
+    Map<String, dynamic>? seed;
+    for (final exercise in exercises) {
+      if ((exercise['week_number'] as int? ?? 1) == defaultWeek) {
+        seed = exercise;
+        break;
+      }
+    }
+    seed ??= exercises.isEmpty ? null : exercises.first;
     final added = await showDialog<Map<String, dynamic>>(
       context: context,
       builder: (_) => RoutineExerciseEditor(
         isNew: true,
         exercise: {
-          'week_number': first?['week_number'] ?? 1,
-          'day_number': first?['day_number'] ?? 1,
-          'day': first?['day'] ?? 'Sesión nueva',
+          'week_number': defaultWeek,
+          'day_number': seed?['day_number'] ?? 1,
+          'day': seed?['day'] ?? 'Sesión nueva',
           'sort_order': exercises.length + 1,
-          'set_details': [{}],
+          'set_details': const [<String, dynamic>{}],
         },
       ),
     );
@@ -451,16 +464,25 @@ class _AthleteDetailScreenState extends State<AthleteDetailScreen> {
                   );
                 }),
                 const SizedBox(height: 20),
-                Text('Rutina activa', style: Theme.of(context).textTheme.titleLarge),
-                if (routineExercises.isEmpty && !_editingRoutine)
-                  const Text('No hay rutina activa. Exporta una plantilla para comenzar.'),
-                if (visibleExercises.isNotEmpty)
+                if (visibleExercises.isEmpty) ...[
+                  Text(
+                    'Rutina activa',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    _editingRoutine
+                        ? 'La rutina debe incluir al menos un ejercicio.'
+                        : 'No hay rutina activa. Exporta una plantilla para comenzar.',
+                  ),
+                ] else
                   RoutineTable(
                     exercises: visibleExercises,
                     onEdit: _editingRoutine ? _editRoutineExercise : null,
                     onRemove: _editingRoutine
                         ? (index) => setState(() => _routineDraft!.removeAt(index))
                         : null,
+                    onWeekChanged: (week) => _selectedRoutineWeek = week,
                   ),
                 const SizedBox(height: 12),
                 Wrap(

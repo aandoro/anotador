@@ -67,15 +67,6 @@ class _RoutineScreenState extends State<RoutineScreen> {
                   : ListView(
                       padding: const EdgeInsets.all(16),
                       children: [
-                        Text(
-                          'Rutina activa',
-                          style: Theme.of(context).textTheme.titleLarge,
-                        ),
-                        const SizedBox(height: 8),
-                        const Text(
-                          'Desliza horizontalmente para ver todas las series y columnas.',
-                        ),
-                        const SizedBox(height: 8),
                         RoutineTable(exercises: exercises),
                       ],
                     ),
