@@ -6,6 +6,8 @@ import 'package:provider/provider.dart';
 
 import '../../../../core/constants/api_endpoints.dart';
 import '../../../../core/network/api_client.dart';
+import '../../../../core/widgets/routine_table.dart';
+import '../widgets/routine_exercise_editor.dart';
 import '../../utils/routine_file_download.dart';
 
 class TrainerAthletesScreen extends StatefulWidget {
@@ -140,6 +142,8 @@ class AthleteDetailScreen extends StatefulWidget {
 
 class _AthleteDetailScreenState extends State<AthleteDetailScreen> {
   Map<String, dynamic>? _detail;
+  List<Map<String, dynamic>>? _routineDraft;
+  bool _editingRoutine = false;
   String? _error;
   bool _busy = false;
 
@@ -154,7 +158,12 @@ class _AthleteDetailScreenState extends State<AthleteDetailScreen> {
       final result = await context.read<ApiClient>().get(
             ApiEndpoints.trainerAthlete(widget.athleteId),
           ) as Map<String, dynamic>;
-      if (mounted) setState(() => _detail = result);
+      if (mounted) {
+        setState(() {
+          _detail = result;
+          _error = null;
+        });
+      }
     } catch (error) {
       if (mounted) setState(() => _error = error.toString());
     }
@@ -175,6 +184,152 @@ class _AthleteDetailScreenState extends State<AthleteDetailScreen> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  List<Map<String, dynamic>> _copyRoutineExercises(List<dynamic> exercises) {
+    return exercises.map((raw) {
+      final exercise = Map<String, dynamic>.from(raw as Map<String, dynamic>);
+      exercise['set_details'] =
+          (exercise['set_details'] as List<dynamic>? ?? const [])
+              .map((set) => Map<String, dynamic>.from(set as Map<String, dynamic>))
+              .toList();
+      return exercise;
+    }).toList();
+  }
+
+  void _startRoutineEditing(List<dynamic> exercises) {
+    setState(() {
+      _routineDraft = _copyRoutineExercises(exercises);
+      _editingRoutine = true;
+    });
+  }
+
+  Future<void> _editRoutineExercise(int index) async {
+    final original = Map<String, dynamic>.from(_routineDraft![index]);
+    final edited = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (_) => RoutineExerciseEditor(
+        exercise: original,
+      ),
+    );
+    if (edited == null || !mounted) return;
+    setState(() {
+      _routineDraft![index] = edited;
+      final sameSession =
+          original['week_number'] == edited['week_number'] &&
+          original['day_number'] == edited['day_number'];
+      if (sameSession) {
+        for (final exercise in _routineDraft!) {
+          if (exercise['week_number'] == original['week_number'] &&
+              exercise['day_number'] == original['day_number']) {
+            if (original['day'] != edited['day']) {
+              exercise['day'] = edited['day'];
+            }
+            if (original['warmup_notes'] != edited['warmup_notes']) {
+              exercise['warmup_notes'] = edited['warmup_notes'];
+            }
+          }
+        }
+      }
+    });
+  }
+
+  Future<void> _addRoutineExercise() async {
+    final exercises = _routineDraft!;
+    final first = exercises.isEmpty ? null : exercises.first;
+    final added = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (_) => RoutineExerciseEditor(
+        isNew: true,
+        exercise: {
+          'week_number': first?['week_number'] ?? 1,
+          'day_number': first?['day_number'] ?? 1,
+          'day': first?['day'] ?? 'Sesión nueva',
+          'sort_order': exercises.length + 1,
+          'set_details': [{}],
+        },
+      ),
+    );
+    if (added == null || !mounted) return;
+    setState(() => _routineDraft!.add(added));
+  }
+
+  Future<void> _saveRoutineEdits() async {
+    final routine = _detail?['routine'] as Map<String, dynamic>?;
+    if (routine == null || _routineDraft == null) return;
+    if (_routineDraft!.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('La rutina debe incluir al menos un ejercicio.')),
+      );
+      return;
+    }
+    final shouldSave = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Actualizar rutina del atleta'),
+        content: const Text(
+          'Se guardará una nueva versión activa. La rutina anterior quedará en el historial.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Seguir editando'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Guardar cambios'),
+          ),
+        ],
+      ),
+    );
+    if (shouldSave != true || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final exercises = _routineDraft!.map((exercise) {
+        return {
+          'week_number': exercise['week_number'],
+          'day_number': exercise['day_number'],
+          'day': exercise['day'],
+          'warmup_notes': exercise['warmup_notes'],
+          'sort_order': exercise['sort_order'],
+          'exercise_name': exercise['exercise_name'],
+          'rest_seconds': exercise['rest_seconds'],
+          'notes': exercise['notes'],
+          'set_details': exercise['set_details'],
+        };
+      }).toList();
+      final result = await context.read<ApiClient>().put(
+            ApiEndpoints.trainerRoutineUpdate(widget.athleteId),
+            body: {
+              'expected_version_id': routine['id'],
+              'exercises': exercises,
+            },
+          ) as Map<String, dynamic>;
+      if (!mounted) return;
+      setState(() {
+        _editingRoutine = false;
+        _routineDraft = null;
+      });
+      await _load();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Rutina v${result['version_number']} guardada '
+              '(${result['updated_rows']} ejercicios).',
+            ),
+          ),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('No se pudieron guardar los cambios: $error')),
+        );
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -272,6 +427,9 @@ class _AthleteDetailScreenState extends State<AthleteDetailScreen> {
     final records = (_detail?['records'] as List<dynamic>?) ?? const [];
     final routine = _detail?['routine'] as Map<String, dynamic>?;
     final routineExercises = (routine?['exercises'] as List<dynamic>?) ?? const [];
+    final visibleExercises = _editingRoutine
+        ? _routineDraft ?? <Map<String, dynamic>>[]
+        : _copyRoutineExercises(routineExercises);
     return Scaffold(
       appBar: AppBar(
         title: Text(athlete == null
@@ -294,57 +452,59 @@ class _AthleteDetailScreenState extends State<AthleteDetailScreen> {
                 }),
                 const SizedBox(height: 20),
                 Text('Rutina activa', style: Theme.of(context).textTheme.titleLarge),
-                if (routineExercises.isEmpty)
-                  const Text('No hay rutina activa. Exporta una plantilla para comenzar.')
-                else
-                  ...routineExercises.map((row) {
-                    final exercise = row as Map<String, dynamic>;
-                    final setDetails =
-                        (exercise['set_details'] as List<dynamic>? ?? const [])
-                            .cast<Map<String, dynamic>>();
-                    final setSummary = setDetails.isEmpty
-                        ? '${exercise['sets']} × ${exercise['repetitions']} · ${exercise['weight_kg']} kg'
-                        : setDetails.map((set) {
-                            final rpe = set['rir_rpe'];
-                            final prescribed =
-                                'S${set['set_number']}: ${set['weight_kg']} kg × ${set['repetitions']}';
-                            return rpe == null ? prescribed : '$prescribed · RPE $rpe';
-                          }).join(' | ');
-                    final weekNumber = exercise['week_number'] as int? ?? 1;
-                    final dayNumber = exercise['day_number'] as int? ?? 1;
-                    final rest = exercise['rest_seconds'];
-                    final restLabel = rest is int
-                        ? rest % 60 == 0
-                            ? 'Descanso: ${rest ~/ 60} min'
-                            : 'Descanso: $rest seg'
-                        : null;
-                    return ListTile(
-                      dense: true,
-                      title: Text(
-                        'Semana $weekNumber · Día $dayNumber · ${exercise['day']} · '
-                        '${exercise['sort_order']}. ${exercise['exercise_name']}',
-                      ),
-                      subtitle: Text([
-                        setSummary,
-                        if (restLabel != null) restLabel,
-                        if (exercise['warmup_notes'] != null)
-                          'Entrada en calor: ${exercise['warmup_notes']}',
-                        if (exercise['notes'] != null) 'Notas: ${exercise['notes']}',
-                      ].join('\n')),
-                    );
-                  }),
+                if (routineExercises.isEmpty && !_editingRoutine)
+                  const Text('No hay rutina activa. Exporta una plantilla para comenzar.'),
+                if (visibleExercises.isNotEmpty)
+                  RoutineTable(
+                    exercises: visibleExercises,
+                    onEdit: _editingRoutine ? _editRoutineExercise : null,
+                    onRemove: _editingRoutine
+                        ? (index) => setState(() => _routineDraft!.removeAt(index))
+                        : null,
+                  ),
                 const SizedBox(height: 12),
                 Wrap(
                   spacing: 12,
                   runSpacing: 8,
                   children: [
+                    if (routine != null && !_editingRoutine)
+                      OutlinedButton.icon(
+                        onPressed: _busy
+                            ? null
+                            : () => _startRoutineEditing(routineExercises),
+                        icon: const Icon(Icons.edit_outlined),
+                        label: const Text('Editar rutina'),
+                      ),
+                    if (_editingRoutine) ...[
+                      OutlinedButton.icon(
+                        onPressed: _busy ? null : _addRoutineExercise,
+                        icon: const Icon(Icons.add),
+                        label: const Text('Agregar ejercicio'),
+                      ),
+                      FilledButton.icon(
+                        onPressed: _busy ? null : _saveRoutineEdits,
+                        icon: const Icon(Icons.save_outlined),
+                        label: const Text('Guardar cambios'),
+                      ),
+                      TextButton(
+                        onPressed: _busy
+                            ? null
+                            : () => setState(() {
+                                  _editingRoutine = false;
+                                  _routineDraft = null;
+                                }),
+                        child: const Text('Cancelar edición'),
+                      ),
+                    ],
                     OutlinedButton.icon(
-                      onPressed: _busy ? null : _exportRoutine,
+                      onPressed:
+                          _busy || _editingRoutine ? null : _exportRoutine,
                       icon: const Icon(Icons.download_outlined),
                       label: const Text('Exportar XLSX'),
                     ),
                     FilledButton.icon(
-                      onPressed: _busy ? null : _importRoutine,
+                      onPressed:
+                          _busy || _editingRoutine ? null : _importRoutine,
                       icon: const Icon(Icons.upload_file),
                       label: const Text('Importar XLSX'),
                     ),

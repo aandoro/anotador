@@ -12,9 +12,17 @@ from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.utils import get_column_letter
 
 from app.repositories.exercise_repository import ExerciseRepository, get_exercise_repository
-from app.repositories.routine_repository import RoutineRepository, get_routine_repository
+from app.repositories.routine_repository import (
+    RoutineRepository,
+    RoutineVersionConflictError,
+    get_routine_repository,
+)
 from app.repositories.trainer_repository import TrainerRepository, get_trainer_repository
-from app.schemas.routine import RoutineImportResponse
+from app.schemas.routine import (
+    RoutineImportResponse,
+    RoutineSaveResponse,
+    RoutineUpdateRequest,
+)
 from app.schemas.user import UserProfileResponse
 
 MAX_WORKBOOK_BYTES = 5 * 1024 * 1024
@@ -74,6 +82,117 @@ class RoutineService:
             return await asyncio.to_thread(self.routines.active_routine, user.id)
         except Exception as exc:
             raise HTTPException(status_code=503, detail="No se pudo cargar la rutina") from exc
+
+    async def update_active(
+        self,
+        user: UserProfileResponse,
+        athlete_id: str,
+        payload: RoutineUpdateRequest,
+    ) -> RoutineSaveResponse:
+        await self._authorize(user, athlete_id)
+        try:
+            active = await asyncio.to_thread(self.routines.active_routine, athlete_id)
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail="No se pudo cargar la rutina activa") from exc
+        if active is None:
+            raise HTTPException(status_code=404, detail="No hay una rutina activa para editar")
+        active_id = active.id if hasattr(active, "id") else active.get("id")
+        expected_version_id = str(payload.expected_version_id)
+        if str(active_id) != expected_version_id:
+            raise HTTPException(
+                status_code=409,
+                detail="La rutina cambió desde que la abriste. Actualiza la pantalla antes de guardar.",
+            )
+
+        parsed: list[dict[str, Any]] = []
+        session_names: dict[tuple[int, int], str] = {}
+        warmups: dict[tuple[int, int], str | None] = {}
+        exercise_orders: set[tuple[int, int, int]] = set()
+        for exercise in payload.exercises:
+            day = exercise.day.strip()
+            exercise_name = exercise.exercise_name.strip()
+            if not day:
+                raise HTTPException(status_code=422, detail="El nombre del día/sesión es obligatorio.")
+            if not exercise_name:
+                raise HTTPException(status_code=422, detail="El nombre del ejercicio es obligatorio.")
+            session_key = (exercise.week_number, exercise.day_number)
+            session_name = session_names.setdefault(session_key, day)
+            if session_name.casefold() != day.casefold():
+                raise HTTPException(
+                    status_code=422,
+                    detail="El nombre de sesión debe ser igual en todas las filas del mismo día.",
+                )
+            clean_warmup = (
+                exercise.warmup_notes.strip()
+                if exercise.warmup_notes and exercise.warmup_notes.strip()
+                else None
+            )
+            if session_key in warmups and warmups[session_key] and clean_warmup:
+                if warmups[session_key] != clean_warmup:
+                    raise HTTPException(
+                        status_code=422,
+                        detail="La entrada en calor debe ser igual en todas las filas del mismo día.",
+                    )
+            if clean_warmup:
+                warmups[session_key] = clean_warmup
+            else:
+                warmups.setdefault(session_key, None)
+
+            order_key = (*session_key, exercise.sort_order)
+            if order_key in exercise_orders:
+                raise HTTPException(
+                    status_code=422,
+                    detail="El orden del ejercicio no puede repetirse dentro del mismo día.",
+                )
+            exercise_orders.add(order_key)
+            first_set = exercise.set_details[0]
+            parsed.append({
+                "week_number": exercise.week_number,
+                "day_number": exercise.day_number,
+                "day": day,
+                "sort_order": exercise.sort_order,
+                "exercise_name": exercise_name,
+                "sets": len(exercise.set_details),
+                "repetitions": first_set.repetitions,
+                "weight_kg": first_set.weight_kg,
+                "rir_rpe": first_set.rir_rpe,
+                "rest_seconds": exercise.rest_seconds,
+                "notes": exercise.notes.strip() if exercise.notes else None,
+                "warmup_notes": clean_warmup,
+                "set_details": [
+                    item.model_dump() for item in exercise.set_details
+                ],
+            })
+
+        for exercise in parsed:
+            exercise["warmup_notes"] = warmups.get(
+                (exercise["week_number"], exercise["day_number"])
+            )
+
+        try:
+            version = await asyncio.to_thread(
+                self.routines.activate_version_if_current,
+                athlete_id,
+                user.id,
+                expected_version_id,
+                parsed,
+            )
+        except RoutineVersionConflictError as exc:
+            raise HTTPException(
+                status_code=409,
+                detail="La rutina cambió mientras la editabas. Actualiza la pantalla antes de guardar.",
+            ) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail="No se pudieron guardar los cambios de rutina") from exc
+        version_number = (
+            version.version_number
+            if hasattr(version, "version_number")
+            else version["version_number"]
+        )
+        return RoutineSaveResponse(
+            version_number=version_number,
+            updated_rows=len(parsed),
+        )
 
     async def export(self, user: UserProfileResponse, athlete_id: str) -> tuple[bytes, str]:
         await self._authorize(user, athlete_id)

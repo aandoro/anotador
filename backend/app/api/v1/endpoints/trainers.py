@@ -8,6 +8,7 @@ from app.schemas.trainer import (
     CoachCodeRequest,
     TokenRequest,
 )
+from app.schemas.routine import RoutineUpdateRequest
 from app.schemas.user import UserProfileResponse
 from app.services.trainer_service import TrainerService, get_trainer_service
 from app.services.routine_service import RoutineService, get_routine_service
@@ -54,6 +55,16 @@ async def import_routine(
     service: RoutineService = Depends(get_routine_service),
 ):
     return await service.import_file(current_user, athlete_id, file)
+
+
+@router.put("/athletes/{athlete_id}/routine")
+async def update_routine(
+    athlete_id: str,
+    payload: RoutineUpdateRequest,
+    current_user: UserProfileResponse = Depends(get_current_user),
+    service: RoutineService = Depends(get_routine_service),
+):
+    return await service.update_active(current_user, athlete_id, payload)
 
 
 @router.get("/athletes", response_model=List[Dict[str, Any]])

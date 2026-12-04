@@ -4,6 +4,10 @@ from app.core.supabase import get_supabase_admin_client, supabase_admin_client
 from app.models.routine import RoutineVersionModel
 
 
+class RoutineVersionConflictError(RuntimeError):
+    """Raised when an edit is based on a routine version that is no longer active."""
+
+
 class RoutineRepository:
     """Persistence adapter for immutable routine versions."""
 
@@ -45,6 +49,32 @@ class RoutineRepository:
             "activate_routine_version",
             {"p_athlete_id": athlete_id, "p_created_by": created_by, "p_exercises": exercises},
         ).execute()
+        if not result.data:
+            raise RuntimeError("No se pudo activar la rutina")
+        version = result.data[0] if isinstance(result.data, list) else result.data
+        return RoutineVersionModel(**version)
+
+    def activate_version_if_current(
+        self,
+        athlete_id: str,
+        created_by: str,
+        expected_version_id: str,
+        exercises: list[dict],
+    ) -> RoutineVersionModel:
+        try:
+            result = self.client.rpc(
+                "activate_routine_version_if_current",
+                {
+                    "p_athlete_id": athlete_id,
+                    "p_created_by": created_by,
+                    "p_expected_version_id": expected_version_id,
+                    "p_exercises": exercises,
+                },
+            ).execute()
+        except Exception as exc:
+            if getattr(exc, "code", None) == "40001":
+                raise RoutineVersionConflictError from exc
+            raise
         if not result.data:
             raise RuntimeError("No se pudo activar la rutina")
         version = result.data[0] if isinstance(result.data, list) else result.data

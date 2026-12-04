@@ -44,6 +44,8 @@ class ApiEndpoints {
       '$trainerAthletes/$athleteId/routine/export';
   static String trainerRoutineImport(String athleteId) =>
       '$trainerAthletes/$athleteId/routine/import';
+  static String trainerRoutineUpdate(String athleteId) =>
+      '$trainerAthletes/$athleteId/routine';
   static String trainerUnlink(String relationshipId) =>
       '$baseUrl$apiV1Prefix/trainers/relationships/$relationshipId/unlink';
 }

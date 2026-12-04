@@ -7,6 +7,8 @@ from openpyxl import Workbook, load_workbook
 from starlette.datastructures import UploadFile
 
 from app.schemas.user import UserProfileResponse
+from app.schemas.routine import RoutineUpdateRequest
+from app.repositories.routine_repository import RoutineVersionConflictError
 from app.services.routine_service import (
     HEADERS,
     LEGACY_HEADERS,
@@ -29,6 +31,8 @@ class RoutineRepositoryFake:
     def __init__(self):
         self.active = None
         self.activated = []
+        self.conditional_versions = []
+        self.raise_conflict = False
 
     def active_routine(self, athlete_id):
         return self.active
@@ -36,6 +40,14 @@ class RoutineRepositoryFake:
     def activate_version(self, athlete_id, created_by, exercises):
         self.activated.append((athlete_id, created_by, exercises))
         return {"version_number": len(self.activated)}
+
+    def activate_version_if_current(
+        self, athlete_id, created_by, expected_version_id, exercises
+    ):
+        self.conditional_versions.append(expected_version_id)
+        if self.raise_conflict:
+            raise RoutineVersionConflictError
+        return self.activate_version(athlete_id, created_by, exercises)
 
 
 class TrainerRepositoryFake:
@@ -293,6 +305,122 @@ def test_import_rejects_conflicting_session_names_for_same_day():
 
     assert exc.value.status_code == 422
     assert any("nombre de sesión" in issue["message"] for issue in exc.value.detail)
+    assert repository.activated == []
+
+
+def test_coach_edits_active_routine_as_a_new_version():
+    service, repository = make_service()
+    version_id = "00000000-0000-0000-0000-000000000004"
+    repository.active = {"id": version_id}
+    payload = RoutineUpdateRequest(
+        expected_version_id=version_id,
+        exercises=[
+            {
+                "week_number": 2,
+                "day_number": 1,
+                "day": "LUNES - PUSH",
+                "warmup_notes": "Movilidad",
+                "sort_order": 1,
+                "exercise_name": "Press banca con barra",
+                "rest_seconds": 120,
+                "notes": "Pausa abajo",
+                "set_details": [
+                    {
+                        "set_number": 1,
+                        "weight_kg": 75,
+                        "repetitions": 8,
+                        "rir_rpe": 7,
+                    },
+                    {
+                        "set_number": 2,
+                        "weight_kg": 77.5,
+                        "repetitions": 8,
+                        "rir_rpe": 8,
+                    },
+                ],
+            }
+        ],
+    )
+
+    result = asyncio.run(
+        service.update_active(coach(), "athlete-1", payload)
+    )
+
+    assert result.version_number == 1
+    assert result.updated_rows == 1
+    assert repository.activated[0][0:2] == ("athlete-1", "coach-1")
+    assert repository.conditional_versions == [version_id]
+    exercise = repository.activated[0][2][0]
+    assert exercise["week_number"] == 2
+    assert exercise["set_details"][1]["weight_kg"] == 77.5
+    assert exercise["warmup_notes"] == "Movilidad"
+
+
+def test_coach_edit_rejects_stale_version_and_invalid_order():
+    service, repository = make_service()
+    active_version_id = "00000000-0000-0000-0000-000000000005"
+    payload = RoutineUpdateRequest(
+        expected_version_id="00000000-0000-0000-0000-000000000004",
+        exercises=[
+            {
+                "week_number": 1,
+                "day_number": 1,
+                "day": "LUNES - PUSH",
+                "sort_order": 1,
+                "exercise_name": "Press banca con barra",
+                "set_details": [
+                    {
+                        "set_number": 1,
+                        "weight_kg": 75,
+                        "repetitions": 8,
+                    },
+                ],
+            }
+        ],
+    )
+    repository.active = {"id": active_version_id}
+    with pytest.raises(HTTPException) as stale:
+        asyncio.run(service.update_active(coach(), "athlete-1", payload))
+    assert stale.value.status_code == 409
+    assert repository.activated == []
+
+    payload.expected_version_id = active_version_id
+    payload.exercises.append(payload.exercises[0].model_copy(update={"sort_order": 1}))
+    with pytest.raises(HTTPException) as duplicate_order:
+        asyncio.run(service.update_active(coach(), "athlete-1", payload))
+    assert duplicate_order.value.status_code == 422
+    assert repository.activated == []
+
+
+def test_coach_edit_maps_atomic_version_conflict_to_http_409():
+    service, repository = make_service()
+    version_id = "00000000-0000-0000-0000-000000000005"
+    repository.active = {"id": version_id}
+    repository.raise_conflict = True
+    payload = RoutineUpdateRequest(
+        expected_version_id=version_id,
+        exercises=[
+            {
+                "week_number": 1,
+                "day_number": 1,
+                "day": "LUNES - PUSH",
+                "sort_order": 1,
+                "exercise_name": "Press banca con barra",
+                "set_details": [
+                    {
+                        "set_number": 1,
+                        "weight_kg": 75,
+                        "repetitions": 8,
+                    },
+                ],
+            }
+        ],
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(service.update_active(coach(), "athlete-1", payload))
+
+    assert exc.value.status_code == 409
     assert repository.activated == []
 
 
