@@ -30,6 +30,8 @@ class RoutineRepository:
             self.client.table("routine_exercises")
             .select("*")
             .eq("routine_version_id", version["id"])
+            .order("week_number")
+            .order("day_number")
             .order("day")
             .order("sort_order")
             .execute()

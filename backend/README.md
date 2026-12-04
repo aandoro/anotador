@@ -72,10 +72,13 @@ Before deploying the backend/frontend changes:
 3. Open **Supabase Dashboard → SQL Editor**, paste and run
    `supabase/migrations/20261202_coach_routines.sql` against the intended project.
    The script is idempotent and can be safely re-run.
-4. Verify that profile roles are limited to `admin`, `coach`, and `athlete`, that
+4. Run `supabase/migrations/20261204_routine_weeks_and_sets.sql` to add week,
+   day, warm-up, and per-set prescriptions. It backfills existing routine entries
+   by repeating their current prescription for each existing set.
+5. Verify that profile roles are limited to `admin`, `coach`, and `athlete`, that
    coach profiles have unique codes, and that `routine_versions`,
    `routine_exercises`, and `personal_records.routine_exercise_id` exist.
-5. Deploy the backend (including `openpyxl`) and Flutter app after the migration.
+6. Deploy the backend (including `openpyxl`) and Flutter app after the migrations.
 
 The migration converts legacy `trainer` roles to `coach`, cancels pending
 email invitations without deleting their audit rows, and leaves relationship,
@@ -87,8 +90,17 @@ accounts via the admin role endpoint; that operation assigns a permanent code.
 Athletes link by entering the code in their profile. Coaches manage only routines
 for their currently linked athletes.
 
-Routine imports accept `.xlsx` files up to 5 MB. The first worksheet uses the
-columns `Día`, `Orden`, `Ejercicio`, `Series`, `Repeticiones`, `Peso (kg)`,
-`RIR/RPE`, `Descanso (seg)`, and `Notas`; exports include the live exercise
-catalog on `Catalogo_Ejercicios` and are generated from the active routine or a
-blank template.
+Routine imports accept `.xlsx` files up to 5 MB. The first worksheet uses one
+row per exercise: `Semana`, `Día`, `Sesión`, `Entrada en calor`, `Orden`,
+`Ejercicio`, `Descanso entre series (min)`, `Notas`, followed by one or more groups of
+`Serie N - KG`, `Serie N - Repeticiones`, and `Serie N - RPE`. The exporter
+provides five set groups by default and includes the live exercise catalog on
+`Catalogo_Ejercicios`. It also accepts the coach's visual layout with `SEMANA N`
+and `Día N` headings, a session header, and series blocks with `KG`,
+`Repeticiones`, and `RPE` subheaders; colors and cell styling are ignored.
+Rest values such as `2'` in that layout are interpreted as minutes. The previous
+nine-column format remains importable;
+its single prescription is copied to each of its sets. Every successful import
+activates a replacement routine, while prior versions remain inactive. In the
+new format, exercise names are accepted as entered; the catalog dropdown is a
+convenience rather than a restriction.

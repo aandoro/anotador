@@ -25,7 +25,8 @@ class _StaticAuthProvider extends AuthProvider {
 
 class _FakeApiClient extends ApiClient {
   @override
-  Future<dynamic> get(String url, {Map<String, String>? headers}) async => [];
+  Future<dynamic> get(String url, {Map<String, String>? headers}) async =>
+      url.endsWith('/trainers/routine/active') ? null : [];
 }
 
 class _FakeSponsorDataSource implements SponsorRemoteDataSource {
@@ -63,6 +64,7 @@ void main() {
 
     expect(find.text('Atletas'), findsOneWidget);
     expect(find.text('Records'), findsNothing);
+    expect(find.text('Rutina'), findsNothing);
     expect(find.text('Buscar por correo exacto'), findsNothing);
   });
 
@@ -71,6 +73,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Records'), findsOneWidget);
+    expect(find.text('Rutina'), findsOneWidget);
     expect(find.text('Entrenador'), findsOneWidget);
     expect(find.text('Buscar por correo exacto'), findsNothing);
   });

@@ -199,11 +199,34 @@ class _AthleteDetailScreenState extends State<AthleteDetailScreen> {
       return;
     }
     if (bytes.length > 5 * 1024 * 1024) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('El archivo supera el límite de 5 MB.')),
-      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('El archivo supera el límite de 5 MB.')),
+        );
+      }
       return;
     }
+    final replaceRoutine = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Reemplazar rutina activa'),
+        content: const Text(
+          'Al importar, esta rutina reemplazará la activa. Las versiones anteriores '
+          'quedarán guardadas, pero no serán visibles como rutina vigente.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Reemplazar'),
+          ),
+        ],
+      ),
+    );
+    if (replaceRoutine != true || !mounted) return;
     setState(() => _busy = true);
     try {
       final result = await context.read<ApiClient>().postMultipartBytes(
@@ -276,10 +299,38 @@ class _AthleteDetailScreenState extends State<AthleteDetailScreen> {
                 else
                   ...routineExercises.map((row) {
                     final exercise = row as Map<String, dynamic>;
+                    final setDetails =
+                        (exercise['set_details'] as List<dynamic>? ?? const [])
+                            .cast<Map<String, dynamic>>();
+                    final setSummary = setDetails.isEmpty
+                        ? '${exercise['sets']} × ${exercise['repetitions']} · ${exercise['weight_kg']} kg'
+                        : setDetails.map((set) {
+                            final rpe = set['rir_rpe'];
+                            final prescribed =
+                                'S${set['set_number']}: ${set['weight_kg']} kg × ${set['repetitions']}';
+                            return rpe == null ? prescribed : '$prescribed · RPE $rpe';
+                          }).join(' | ');
+                    final weekNumber = exercise['week_number'] as int? ?? 1;
+                    final dayNumber = exercise['day_number'] as int? ?? 1;
+                    final rest = exercise['rest_seconds'];
+                    final restLabel = rest is int
+                        ? rest % 60 == 0
+                            ? 'Descanso: ${rest ~/ 60} min'
+                            : 'Descanso: $rest seg'
+                        : null;
                     return ListTile(
                       dense: true,
-                      title: Text('${exercise['day']} · ${exercise['sort_order']}. ${exercise['exercise_name']}'),
-                      subtitle: Text('${exercise['sets']} × ${exercise['repetitions']} · ${exercise['weight_kg']} kg'),
+                      title: Text(
+                        'Semana $weekNumber · Día $dayNumber · ${exercise['day']} · '
+                        '${exercise['sort_order']}. ${exercise['exercise_name']}',
+                      ),
+                      subtitle: Text([
+                        setSummary,
+                        if (restLabel != null) restLabel,
+                        if (exercise['warmup_notes'] != null)
+                          'Entrada en calor: ${exercise['warmup_notes']}',
+                        if (exercise['notes'] != null) 'Notas: ${exercise['notes']}',
+                      ].join('\n')),
                     );
                   }),
                 const SizedBox(height: 12),

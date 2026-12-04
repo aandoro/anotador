@@ -6,6 +6,7 @@ import '../../core/network/api_client.dart';
 import '../../features/dashboard/presentation/screens/dashboard_screen.dart';
 import '../../features/profile/presentation/screens/profile_screen.dart';
 import '../../features/records/presentation/screens/records_screen.dart';
+import '../../features/records/presentation/screens/routine_screen.dart';
 import '../../features/trainer/presentation/screens/trainer_athletes_screen.dart';
 
 class AppShell extends StatefulWidget {
@@ -76,6 +77,7 @@ class _AppShellState extends State<AppShell> {
             ? const [
                 (Icons.dashboard_outlined, Icons.dashboard, 'Inicio'),
                 (Icons.fitness_center_outlined, Icons.fitness_center, 'Records'),
+                (Icons.view_list_outlined, Icons.view_list, 'Rutina'),
                 (Icons.people_outline, Icons.people, 'Entrenador'),
                 (Icons.person_outline, Icons.person, 'Perfil'),
               ]
@@ -94,6 +96,7 @@ class _AppShellState extends State<AppShell> {
             ? [
                 const DashboardScreen(),
                 const RecordsScreen(),
+                const RoutineScreen(),
                 const TrainerAthletesScreen(isTrainer: false),
                 const ProfileScreen(),
               ]
