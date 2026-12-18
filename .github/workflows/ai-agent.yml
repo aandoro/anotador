@@ -116,7 +116,7 @@ jobs:
           ISSUE_NUM: ${{ steps.find_issue.outputs.number }}
           ISSUE_TITLE: ${{ steps.find_issue.outputs.title }}
         run: |
-          ISSUE_BODY=$(cat issue_body.md)
+          ISSUE_BODY=$(cat issue_body.md) rm -f issue_body.md PROMPT="Sos el software developer de ForgiaLab. Tenés asignada la Issue #${ISSUE_NUM}: ${ISSUE_TITLE}. Descripción de la issue: ${ISSUE_BODY} Reglas obligatorias: 1. Si existe AGENTS.md, leelo primero. Leé SOLO los archivos estrictamente necesarios para esta issue (no escanees todo el repo). 2. Implementá la solución de forma limpia y mínima, respetando la arquitectura existente. 3. Si tocaste código, corré solo el test o lint del archivo/módulo afectado y corregí errores. 4. NO hagas push ni cambies de rama. Solo dejá los cambios guardados en el working tree." SUCCESS=false for MODEL in "gemini-3.5-flash-lite" "gemini-3.8-flash" "gemini-4-hydrogen"; do echo "Probando modelo: $MODEL" if gemini -m "$MODEL" -p "$PROMPT" --yolo; then SUCCESS=true break fi echo "Falló $MODEL, esperando 65s para resetear TPM antes del siguiente..." sleep 65 done if [ "$SUCCESS" != "true" ]; then echo "Todos los modelos fallaron." exit 1 fi
           rm -f issue_body.md
 
           PROMPT="Sos el software developer de ForgiaLab.
@@ -127,7 +127,7 @@ jobs:
 
           Reglas obligatorias:
           1. Si existe AGENTS.md o archivos en .agents/skills/, leelos y seguilos estrictamente.
-          2. Analizá el repo antes de editar.
+          2. Analizá los archivos que necesites nomás.
           3. Implementá la solución de forma limpia y mínima, respetando la arquitectura existente.
           4. Corré los tests/linters disponibles para lo que hayas tocado (si corresponde) y corregí cualquier error.
           5. NO hagas push ni cambies de rama. Solo dejá los cambios guardados en el working tree."
