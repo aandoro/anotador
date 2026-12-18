@@ -132,7 +132,7 @@ jobs:
           4. Corré los tests/linters disponibles para lo que hayas tocado (si corresponde) y corregí cualquier error.
           5. NO hagas push ni cambies de rama. Solo dejá los cambios guardados en el working tree."
 
-          gemini -m gemini-3.5-flash -p "$PROMPT" --yolo
+          gemini -m gemini-3.5-flash-lite -p "$PROMPT" --yolo
 
       - name: Commit, Push y Abrir PR
         id: create_pr
