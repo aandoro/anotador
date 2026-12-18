@@ -112,6 +112,7 @@ jobs:
         if: steps.find_issue.outputs.found == 'true'
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_CLI_TRUST_WORKSPACE: true
           ISSUE_NUM: ${{ steps.find_issue.outputs.number }}
           ISSUE_TITLE: ${{ steps.find_issue.outputs.title }}
         run: |
