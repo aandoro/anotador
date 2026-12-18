@@ -1,0 +1,16 @@
+build/
+.dart_tool/
+.flutter-plugins*
+node_modules/
+__pycache__/
+.venv/
+venv/
+*.lock
+pubspec.lock
+package-lock.json
+*.png
+*.jpg
+*.jpeg
+*.svg
+*.ico
+.git/
