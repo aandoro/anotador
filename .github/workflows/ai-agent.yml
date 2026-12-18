@@ -78,13 +78,21 @@ jobs:
               with open(os.environ["GITHUB_OUTPUT"], "a") as f:
                   f.write("found=false\n")
           else:
-              print(f"Issue seleccionada: #{selected['number']} - {selected['title']}")
+              num = selected["number"]
+              print(f"Issue seleccionada: #{num} - {selected['title']}")
+
+              # 3. Traer comentarios previos para que lea tu feedback si la re-etiquetaste
+              comments_raw = run_gh(["issue", "view", str(num), "--json", "comments", "-q", ".comments[].body"])
+              full_body = selected.get("body") or ""
+              if comments_raw:
+                  full_body += "\n\n## Comentarios / Feedback adicional:\n" + comments_raw
+
               with open(os.environ["GITHUB_OUTPUT"], "a") as f:
                   f.write("found=true\n")
-                  f.write(f"number={selected['number']}\n")
+                  f.write(f"number={num}\n")
                   f.write(f"title={selected['title']}\n")
               with open("issue_body.md", "w") as f:
-                  f.write(selected.get("body") or "")
+                  f.write(full_body)
           EOF
 
       - name: Marcar issue como ai-in-progress y crear rama
@@ -117,13 +125,14 @@ jobs:
           ISSUE_NUM: ${{ steps.find_issue.outputs.number }}
           ISSUE_TITLE: ${{ steps.find_issue.outputs.title }}
         run: |
+          set -o pipefail
           ISSUE_BODY=$(cat issue_body.md)
           rm -f issue_body.md
 
           PROMPT="Sos el software developer de ForgiaLab.
           Tenés asignada la Issue #${ISSUE_NUM}: ${ISSUE_TITLE}.
 
-          Descripción de la issue:
+          Descripción y comentarios de la issue:
           ${ISSUE_BODY}
 
           Reglas obligatorias:
@@ -133,7 +142,7 @@ jobs:
           4. NO hagas push ni cambies de rama. Solo dejá los cambios guardados en el working tree."
 
           MODELS=$(curl -s "https://generativelanguage.googleapis.com/v1beta/models?key=${GEMINI_API_KEY}" \
-                      | python3 -c "
+            | python3 -c "
           import json, sys
           data = json.load(sys.stdin)
           for m in data.get('models', []):
@@ -149,7 +158,7 @@ jobs:
           SUCCESS=false
           for MODEL in $MODELS; do
             echo "Probando modelo: $MODEL"
-            if timeout 180s gemini -m "$MODEL" -p "$PROMPT" --yolo; then
+            if timeout 180s gemini -m "$MODEL" -p "$PROMPT" --yolo 2>&1 | tee agent_log.txt; then
               SUCCESS=true
               break
             fi
@@ -197,4 +206,13 @@ jobs:
           ISSUE_NUM: ${{ steps.find_issue.outputs.number }}
         run: |
           gh issue edit "$ISSUE_NUM" --remove-label "ai-in-progress" --add-label "ai-blocked"
-          gh issue comment "$ISSUE_NUM" --body "❌ El agente falló al procesar esta issue. Revisar el log en la pestaña **Actions**."
+          ERROR_SNIPPET=$(tail -n 40 agent_log.txt 2>/dev/null || echo "No se generó log del agente.")
+          gh issue comment "$ISSUE_NUM" --body "❌ El agente falló al procesar esta issue.
+
+          <details>
+          <summary>Ver últimas líneas del log</summary>
+
+          \`\`\`text
+          ${ERROR_SNIPPET}
+          \`\`\`
+          </details>"
