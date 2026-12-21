@@ -1,6 +1,6 @@
-# AGENTS.md - Sistema de Gestión y Orquestación del Proyecto
+# AGENTS.md - Sistema de Gestión y Orquestación del Proyecto (ForgiaLab)
 
-Este documento define la arquitectura de agentes, las reglas de colaboración, los estándares de desarrollo y los protocolos operativos que rigen la administración de todo el proyecto en Google Antigravity / Gemini.
+Este documento define la arquitectura de agentes, las reglas de colaboración, los estándares de desarrollo y los protocolos operativos que rigen el desarrollo de **ForgiaLab (`anotador/`)** tanto en **Antigravity (modo interactivo)** como en **Gemini CLI / GitHub Actions (modo autónomo sobre issues)**.
 
 ---
 
@@ -9,112 +9,141 @@ Este documento define la arquitectura de agentes, las reglas de colaboración, l
 El repositorio está organizado como un monorepo modular:
 
 ```text
-mio/
-├── AGENTS.md                  # Archivo raíz de gobernanza y reglas para los agentes
-├── .agents/                   # Configuración del entorno Antigravity / Gemini
-│   ├── agents/                # Definiciones de subagentes especializados
-│   │   ├── analista.md        # Subagente Analista (Requerimientos y Arquitectura)
-│   │   ├── developer.md       # Subagente Developer (Flutter Frontend & Python Backend)
-│   │   └── reviewer.md        # Subagente Reviewer (Code Review & QA)
-│   └── skills/                # Habilidades y runbooks especializados por flujo
-│       └── README.md          # Guía y plantilla para agregar nuevas skills
-├── frontend/                  # Aplicación Frontend en Flutter (Dart)
-└── backend/                   # Servicio Backend en Python (FastAPI / APIs)
+anotador/
+├── AGENTS.md                        # Gobernanza raíz y reglas para los agentes
+├── .agents/                         # Configuración de Antigravity y recursos compartidos
+│   ├── agents/                      # Subagentes para Antigravity
+│   │   ├── analista.md              # Análisis, arquitectura y criterios (solo lectura)
+│   │   ├── backend-dev.md           # Especialista Backend (Python / FastAPI / Supabase)
+│   │   ├── frontend-dev.md          # Especialista Frontend (Flutter / Provider)
+│   │   └── reviewer.md              # Auditoría de código & QA (solo lectura + tests)
+│   ├── skills/                      # Skills compartidas (Antigravity y Gemini CLI)
+│   │   ├── README.md                # Guía e índice de skills
+│   │   ├── issue-workflow/          # Protocolo de ejecución de issues
+│   │   ├── backend-fastapi-layers/  # Arquitectura en 4 capas del backend
+│   │   ├── frontend-flutter-provider/ # Convenciones Flutter + Provider
+│   │   ├── supabase-migrations/     # Migraciones SQL idempotentes y RLS
+│   │   └── code-review-qa/          # Checklist bloqueante de revisión QA
+│   ├── hooks.json                   # Hooks de ciclo de vida para Antigravity
+│   └── scripts/hooks/               # Scripts Python únicos para ambos entornos
+│       ├── guard_tool.py            # PreToolUse / BeforeTool (seguridad)
+│       ├── check_diff.py            # Stop / AfterAgent (diff, capas y secretos)
+│       └── test_hooks.py            # Tests unitarios de los hooks
+├── .gemini/                         # Configuración de Gemini CLI (CI autónomo)
+│   ├── settings.json                # Carga AGENTS.md + hooks de Gemini CLI
+│   └── agents/                      # Subagentes equivalentes con tool isolation
+│       ├── analista.md
+│       ├── backend-dev.md
+│       ├── frontend-dev.md
+│       └── reviewer.md
+├── .github/
+│   ├── ISSUE_TEMPLATE/              # Issue Forms (config, feature, bug)
+│   └── workflows/ai-agent.yml       # Runner autónomo sobre issues ai-ready
+├── backend/                         # API Backend en Python (FastAPI + Pydantic v2 + Supabase)
+│   ├── app/
+│   │   ├── api/v1/endpoints/        # Routers HTTP delgados
+│   │   ├── services/                # Lógica de negocio pura
+│   │   ├── repositories/            # Única capa con acceso a Supabase / DB
+│   │   ├── models/                  # Entidades de dominio
+│   │   ├── schemas/                 # DTOs Pydantic (Request/Response)
+│   │   ├── utils/                   # Helpers sin estado
+│   │   └── core/                    # Config, seguridad, cliente Supabase
+│   ├── supabase/migrations/         # Migraciones SQL idempotentes
+│   └── tests/                       # Suite pytest (incluye test_architecture_layers.py)
+├── frontend/                        # App Frontend en Flutter (Dart + Provider)
+│   ├── lib/core/                    # Constantes, layout, network, theme, utils, widgets
+│   ├── lib/features/<modulo>/       # data/, domain/, presentation/
+│   └── test/                        # Pruebas unitarias y de widgets
+└── docs/                            # Documentación funcional y técnica
 ```
 
 ---
 
 ## 2. Roles, Modelos y Matriz de Responsabilidades
 
-| Agente / Subagente | Modelo Asignado | Rol Principal | Herramientas & Ámbitos | Responsabilidades Clave |
-| :--- | :---: | :--- | :--- | :--- |
-| **Agente Principal (Orquestador)** | *Sesión activa* | Coordinador General | Todo el workspace, chat con usuario, delegación de subagentes | - Interpreta las solicitudes del usuario.<br>- Orquesta el flujo de trabajo entre subagentes.<br>- Consolida entregables finales y reporta avances. |
-| **`analista`** (Subagente) | **`pro`** | Requerimientos & Arquitectura | `.agents/agents/analista.md` | - Razonamiento profundo de arquitectura.<br>- Define contratos de API y modelos de datos.<br>- Redacta criterios de aceptación verificables.<br>- Desglosa tareas en pasos atómicos. |
-| **`developer`** (Subagente) | **`pro`** | Desarrollo Full-Stack | `frontend/`, `backend/`, tests | - Implementa interfaces y lógica en Flutter.<br>- Desarrolla endpoints, servicios y lógica en Python.<br>- Escribe pruebas unitarias e integración.<br>- Resuelve bugs y refactoriza código. |
-| **`reviewer`** (Subagente) | **`flash`** | Auditoría de Código & QA | Lectura de código, linters, tests | - Auditoría rápida y eficiente de criterios.<br>- Valida linters y ejecución de suites de pruebas.<br>- Dictamen ágil: Aprobado / Cambios Requeridos.<br>*(Puede cambiarse a `pro` para auditorías críticas de seguridad)*. |
+| Agente / Subagente | Modelo (Antigravity / Gemini CLI) | Permisos / Ámbito | Responsabilidades Clave |
+| :--- | :---: | :--- | :--- |
+| **Agente Principal (Orquestador)** | Sesión activa | Coordinación general, chat o issue CI | - Interpreta la solicitud o la issue asignada.<br>- Selecciona y coordina subagentes según ámbito (`backend`, `frontend`, `full-stack`, `docs/ci`).<br>- Consolida entregables finales y reportes. |
+| **`analista`** (Subagente) | `pro` / `inherit` | Solo lectura (`read_file`, búsqueda, listado) | - Verifica completitud de la solicitud/issue (si faltan datos críticos, reporta bloqueo).<br>- Mapea solo los archivos relevantes.<br>- Define contratos API/UI, criterios de aceptación verificables y plan atómico. |
+| **`backend-dev`** (Subagente) | `pro` / `inherit` | Lectura, escritura y shell en `backend/` | - Implementa endpoints, servicios, repositorios, modelos, schemas y utils en FastAPI.<br>- Escribe migraciones SQL idempotentes en `backend/supabase/migrations/`.<br>- Crea y ejecuta tests deterministas con `pytest`. |
+| **`frontend-dev`** (Subagente) | `pro` / `inherit` | Lectura, escritura y shell en `frontend/` | - Implementa UI, providers (`ChangeNotifier`), datasources, modelos y entidades.<br>- Asegura diseño responsive (`< 600px` / `>= 600px`) y limpieza en `dispose()`.<br>- Ejecuta `flutter analyze` y `flutter test`. |
+| **`reviewer`** (Subagente) | `flash` / `inherit` | Solo lectura + shell de verificación (sin escritura) | - Audita `git diff` contra los criterios de aceptación.<br>- Verifica capas backend, `dispose()` en Flutter, seguridad y tests.<br>- Emite dictamen: `[APROBADO]`, `[CAMBIOS REQUERIDOS]` o `[RECHAZADO]`. |
+
+> **Nota sobre Gemini CLI**: los subagentes no pueden invocar otros subagentes (protección contra recursión) y usan `model: inherit` para heredar siempre el modelo activo seleccionado dinámicamente por el workflow de CI.
 
 ---
 
-## 3. Ciclo de Vida de Desarrollo (Workflow)
-
-Toda nueva funcionalidad, módulo o refactorización significativa debe seguir el siguiente flujo estandarizado:
+## 3. Ciclo de Vida de Desarrollo (2 Modos de Operación)
 
 ```mermaid
 flowchart TD
-    User([Usuario]) -->|1. Solicita Feature o Cambio| Orchestrator[Agente Principal / Orquestador]
-    Orchestrator -->|2. Delega Análisis| Analista["Subagente Analista (analista)"]
-    Analista -->|3. Especificación Técnica + Criterios de Aceptación| Orchestrator
-    Orchestrator -->|4. Presenta Especificación para Revisión| User
-    User -->|5. Aprobación / OK del Usuario| Orchestrator
-    Orchestrator -->|6. Delega Implementación| Dev["Subagente Developer (developer)"]
-    Dev -->|7. Código + Tests Unitarios| Orchestrator
-    Orchestrator -->|8. Delega Revisión de Calidad| Reviewer["Subagente Reviewer (reviewer)"]
-    Reviewer -->|9. Dictamen de Revisión| Orchestrator
-    Orchestrator -->|10. Entrega Final y Confirmación| User
+    Source([Solicitud / Issue]) --> Mode{Modo}
+    Mode -->|Interactivo| A1[analista: Especificación]
+    A1 --> CP["Checkpoint: OK del Usuario"]
+    CP -->|Aprobado| Dev1["backend-dev / frontend-dev"]
+    Dev1 --> Rev1["reviewer: Dictamen QA"]
+    Rev1 -->|Aprobado| Done1([Entrega al Usuario])
+
+    Mode -->|Autónomo CI: label ai-ready| A2[analista: Evalúa Issue]
+    A2 -->|Falta info crítica| Block["Escribe /tmp/agent_blocked.md y sale sin editar"]
+    A2 -->|Completa| Dev2["backend-dev y/o frontend-dev"]
+    Dev2 --> Rev2["reviewer (máx. 2 rondas de fix)"]
+    Rev2 -->|Aprobado| Summary["Escribe /tmp/pr_summary.md -> CI verifica y abre PR"]
 ```
 
-1. **Fase 1: Análisis**:
-   - El Agente Principal invoca a `analista` con la descripción del requerimiento.
-   - El Analista produce la especificación técnica, contratos JSON/Pydantic y los criterios de aceptación.
-2. **Fase 2: Revisión y Aprobación del Usuario (Checkpoint Obligatorio)**:
-   - El Agente Principal presenta la propuesta y especificación técnica al Usuario.
-   - El Usuario revisa, realiza observaciones o da su **OK** explícito.
-   - **Regla estricta**: No se delega trabajo al `developer` hasta contar con el OK del Usuario.
-3. **Fase 3: Implementación**:
-   - Con el OK del Usuario, el Agente Principal delega la tarea a `developer` con la especificación aprobada.
-   - El Developer escribe el código en `frontend/` y/o `backend/`, asegurando pruebas básicas y tipado estricto.
-4. **Fase 4: Revisión de Calidad (QA)**:
-   - El Agente Principal envía el código y la especificación a `reviewer`.
-   - El Reviewer audita el cumplimiento de criterios, estándares y seguridad.
-   - Si se requieren cambios, se regresa al Developer; si se aprueba, se procede al cierre.
-5. **Fase 5: Consolidación y Entrega**:
-   - El Agente Principal presenta el resultado validado al usuario.
+### 3.1. Modo Interactivo (Chat / Antigravity)
+1. **Fase 1 — Análisis**: el orquestador invoca a `analista` para generar especificación técnica, contratos y criterios de aceptación.
+2. **Fase 2 — Revisión y Aprobación del Usuario (Checkpoint Obligatorio)**: se presenta la especificación al usuario. **Regla estricta**: en modo interactivo no se delega implementación a `backend-dev` ni `frontend-dev` hasta recibir el **OK** explícito del usuario.
+3. **Fase 3 — Implementación**: se delega al especialista correspondiente (`backend-dev` y/o `frontend-dev`; en paralelo para `full-stack` una vez cerrado el contrato).
+4. **Fase 4 — Revisión QA**: se envía el diff y los criterios a `reviewer`. Si requiere cambios, vuelve al desarrollador correspondiente.
+5. **Fase 5 — Entrega**: el orquestador presenta el resultado validado al usuario.
+
+### 3.2. Modo Autónomo / Issue CI (GitHub Actions con etiqueta `ai-ready`)
+- La etiqueta **`ai-ready`** colocada por el usuario equivale al **OK explícito** para iniciar la implementación sin esperar confirmación humana adicional.
+- El orquestador sigue la skill [`issue-workflow`](.agents/skills/issue-workflow/SKILL.md):
+  1. Invoca a `analista` sobre la issue y sus comentarios previos. Si detecta ambigüedad crítica no inferible, **no edita archivos**, escribe el motivo y preguntas concretas en `/tmp/agent_blocked.md` y termina.
+  2. Invoca a `backend-dev` y/o `frontend-dev` según el `scope` (`backend`, `frontend`, `full-stack`, `docs/ci`). En `full-stack`, pueden ejecutarse en paralelo una vez definido el contrato.
+  3. Invoca a `reviewer` contra los criterios de la issue (máximo **2 rondas** de corrección).
+  4. Escribe el resumen técnico para el PR en `/tmp/pr_summary.md`. **No** deja logs ni temporales dentro del repositorio.
+  5. **No** ejecuta `git push`, ni cambia de rama, ni abre PR directamente; eso lo realiza de forma determinista el workflow de GitHub Actions tras ejecutar `check_diff.py` y los tests del módulo afectado.
 
 ---
 
 ## 4. Reglas Técnicas por Directorio
 
-### 4.1. Frontend (`frontend/` - Flutter)
-- **Lenguaje y SDK**: Dart & Flutter SDK moderno.
-- **Arquitectura**: Arquitectura limpia con separación estricta:
-  - `lib/core/` (utilidades, constantes, cliente HTTP base, temas).
-  - `lib/features/<nombre_feature>/` (presentation, domain, data).
-- **Manejo de Estado**: Unificado y predecible (BLoC, Riverpod o Provider).
-- **Gestión de Recursos**: Siempre cancelar suscripciones (`StreamSubscription`), controladores (`TextEditingController`, `ScrollController`) y animaciones en el método `dispose()`.
-- **Calidad de Código**: Todo el código debe pasar `flutter analyze` sin warnings críticos.
+### 4.1. Backend (`backend/` - Python)
+- **Stack**: Python 3.10+ (CI usa Python 3.12), FastAPI, Pydantic v2, Supabase, `pytest`, `httpx`.
+- **Arquitectura obligatoria en 4 capas**:
+  - `app/api/v1/endpoints/`: adaptadores HTTP delgados, validación con Schemas, `Depends`, status codes. **Prohibido importar `app.repositories`, `app.core.supabase` o `supabase`, o contener lógica de negocio/queries**.
+  - `app/services/`: lógica de negocio pura, reglas de dominio, orquestación y `asyncio.to_thread` para llamadas síncronas a repositorios dentro de funciones `async`. **Prohibido acceder directamente a Supabase o `.table()`**.
+  - `app/repositories/`: única capa autorizada para interactuar con Supabase/DB/Storage. Retorna entidades de `app/models/`.
+  - `app/models/` y `app/schemas/`: entidades de dominio (`models/`) y DTOs Pydantic HTTP (`schemas/`).
+  - `app/utils/`: helpers reutilizables sin estado.
+  - `app/core/`: configuración (`.env`), seguridad JWT y cliente Supabase.
+- **Migraciones**: SQL idempotente en `backend/supabase/migrations/YYYYMMDD_<slug>.sql` (ver skill `supabase-migrations`).
+- **Verificación**: `python3 -m pytest -q` dentro de `backend/` (incluyendo `tests/test_architecture_layers.py`).
+- **Seguridad**: prohibido versionar credenciales o archivos `.env`; usar `HTTPException` con códigos semánticos (400, 401, 403, 404, 422, 500).
 
-### 4.2. Backend (`backend/` - Python)
-- **Versión**: Python 3.10+ con tipado estático estricto (`typing`, Pydantic).
-- **Framework Recomendado**: FastAPI (APIs REST asíncronas con documentación OpenAPI automática).
-- **Arquitectura Obligatoria en Capas**:
-  - `app/api/` (**Resource / Routers**): Adaptadores delgados de entrada HTTP, enrutamiento, validación con Schemas, inyección de dependencias (`Depends`), status codes. **PROHIBIDO contener lógica de negocio o queries a la base de datos**.
-  - `app/services/` (**Services / Negocio**): Orquestación pura de casos de uso, reglas de negocio, validaciones complejas, mock auth fallbacks. **PROHIBIDO llamar directamente a clientes de base de datos o Supabase** (debe consumir la capa de repositorios).
-  - `app/repositories/` (**Repositories / Persistencia**): Única capa autorizada para interactuar con bases de datos (Supabase client, queries `.table()`, `.storage`). Retorna entidades de dominio (`models/`).
-  - `app/models/` (**Domain Models**): Entidades de dominio y representación de base de datos (`UserModel`, `ProfileModel`), desacopladas del protocolo HTTP.
-  - `app/schemas/` (**Schemas / DTOs**): Modelos Pydantic para serialización y validación estricta de Request y Response HTTP.
-  - `app/utils/` (**Utils / Transversal**): Funciones utilitarias reutilizables sin estado (validación de archivos y tipos MIME, generadores de rutas de storage, formateo). Toda lógica repetitiva debe extraerse aquí.
-  - `app/core/` (configuración con variables de entorno, seguridad JWT, clientes base).
-- **Seguridad**:
-  - Prohibido versionar credenciales o claves API; usar variables de entorno con archivos `.env` (excluidos en `.gitignore`).
-  - Validación rigurosa de todas las entradas del usuario.
-  - Manejo adecuado de excepciones mediante `HTTPException` con códigos de estado semánticos (400, 401, 403, 404, 500).
-- **Pruebas**: Cobertura de tests unitarios y de endpoints usando `pytest` y `httpx`.
+### 4.2. Frontend (`frontend/` - Flutter)
+- **Stack**: Dart & Flutter SDK estable, `provider` (`MultiProvider`, `ChangeNotifier`), `http`, `supabase_flutter`, `shared_preferences`, `google_fonts`.
+- **Arquitectura**:
+  - `lib/core/`: `constants/`, `layout/` (`AppShell`), `network/` (`ApiClient`), `theme/` (`AppTheme`), `utils/`, `widgets/`.
+  - `lib/features/<modulo>/`: `data/` (datasources, models, repositories), `domain/` (entities), `presentation/` (providers, screens, widgets).
+- **Diseño responsivo**: contemplar Mobile (`< 600px`) y Web/Desktop (`>= 600px`).
+- **Gestión de recursos**: liberar controladores, suscripciones y streams en `dispose()`.
+- **Verificación**: `flutter analyze` y `flutter test` dentro de `frontend/`.
 
-### 4.3. Configuración de Agentes y Modelos (`.agents/agents/`)
-- Contiene los archivos de definición y roles de los subagentes en `.agents/agents/`.
-- Cada agente tiene configurado en su frontmatter YAML (`model: pro | flash | flash_lite | inherit`) el modelo asignado para maximizar eficiencia de costo, velocidad y profundidad de razonamiento.
-- No alterar la estructura de frontmatter YAML de los agentes para preservar el descubrimiento automático de Antigravity.
-
-### 4.4. Habilidades y Procedimientos (`.agents/skills/`)
-- Cada habilidad se almacena en su propio directorio: `.agents/skills/<nombre-skill>/SKILL.md`.
-- Emplea **Progressive Disclosure**: Antigravity solo inyecta el nombre y descripción en el prompt del sistema y carga el contenido completo únicamente al invocarse la habilidad.
-- Consultar `.agents/skills/README.md` para ver la plantilla de creación de nuevas skills.
+### 4.3. Skills y Hooks
+- **Skills compartidas (`.agents/skills/`)**: fuente única de procedimientos detallados para Antigravity y Gemini CLI mediante Progressive Disclosure (`issue-workflow`, `backend-fastapi-layers`, `frontend-flutter-provider`, `supabase-migrations`, `code-review-qa`).
+- **Hooks livianos (2 controles deterministas)**:
+  - **Guardrail de herramientas (`guard_tool.py`)**: registrado en `PreToolUse` (`.agents/hooks.json`) y `BeforeTool` (`.gemini/settings.json`). Bloquea `git push`, `git checkout/switch main|master`, `git reset --hard`, `git clean -fd`, `rm -rf` destructivos y lectura/escritura de `.env` (excepto `.env.example`) o claves privadas (`*.pem`, `*.key`, `*.pfx`, `*.keystore`, `*.jks`).
+  - **Validador de diff al cierre (`check_diff.py`)**: registrado en `Stop` (`.agents/hooks.json`) y `AfterAgent` (`.gemini/settings.json`). Verifica archivos prohibidos (`agent_log.txt`, `issue_body.md`, `.env`), violaciones de capas backend mediante `ast` y posibles secretos hardcodeados en el diff. Incluye protección anti-bucle.
 
 ---
 
 ## 5. Protocolo de Comunicación entre Agentes
 
-- Los agentes deben comunicarse con claridad técnica, evitando ambigüedades.
-- Toda referencia a archivos debe usar rutas relativas al proyecto (ej. `frontend/lib/...` o `backend/app/...`).
-- El Developer nunca debe modificar unilateralmente un contrato de datos sin antes coordinar con el Analista.
-- El Reviewer debe acompañar cualquier señalamiento con un ejemplo o sugerencia concreta de solución.
+- Referenciar siempre archivos con rutas relativas al repo (`backend/app/...`, `frontend/lib/...`).
+- Ningún desarrollador cambia contratos de API ni nombres de campos acordados sin coordinarlo con `analista` o reportarlo explícitamente.
+- El `reviewer` debe fundamentar cada hallazgo con severidad (`Crítico`, `Medio`, `Bajo`) y un snippet concreto de corrección.
+- Los nombres de campos entre Python (`snake_case`) y Dart (`camelCase`) deben quedar alineados en la especificación de `analista`.

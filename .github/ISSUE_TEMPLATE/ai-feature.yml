@@ -1,0 +1,95 @@
+name: "Feature / Mejora (AI-Ready)"
+description: Plantilla estructurada para funcionalidades o mejoras procesables por los agentes de ForgiaLab.
+title: "[FEAT]: "
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Completá los campos obligatorios. **No** se agrega `ai-ready` automáticamente: revisá la issue y agregá la etiqueta `ai-ready` cuando quieras que el agente la tome.
+
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Ámbito
+      description: Determina qué entorno instala el CI y qué subagente implementa el cambio.
+      options:
+        - backend
+        - frontend
+        - full-stack
+        - docs/ci
+    validations:
+      required: true
+
+  - type: input
+    id: depends_on
+    attributes:
+      label: Dependencias
+      description: Opcional. Si esta issue depende de otras issues cerradas primero, usá el formato exacto.
+      placeholder: "Depends-on: #12, #15"
+    validations:
+      required: false
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Objetivo y Contexto
+      description: ¿Qué problema resuelve esta funcionalidad y para quién?
+      placeholder: Describí el contexto de negocio y el resultado esperado.
+    validations:
+      required: true
+
+  - type: textarea
+    id: requirements
+    attributes:
+      label: Requerimientos Funcionales
+      description: Detallá el comportamiento esperado, validaciones y casos borde.
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: references
+    attributes:
+      label: Archivos o Módulos de Referencia
+      description: Opcional. Rutas concretas para evitar que el agente escanee todo el repo.
+      placeholder: |
+        - backend/app/api/v1/endpoints/...
+        - frontend/lib/features/...
+    validations:
+      required: false
+
+  - type: textarea
+    id: contract
+    attributes:
+      label: Contrato de Datos / UI Esperada
+      description: Opcional. Endpoints, campos JSON (snake_case), migraciones SQL o comportamiento Mobile (<600px) / Web (>=600px).
+      placeholder: |
+        - Endpoint: POST /api/v1/...
+        - UI Mobile/Web: ...
+    validations:
+      required: false
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Criterios de Aceptación
+      description: Checklist verificable que auditará el subagente reviewer.
+      value: |
+        - [ ] Caso principal funciona según lo esperado.
+        - [ ] Manejo adecuado de errores y validaciones.
+        - [ ] Tests unitarios/widgets agregados o actualizados y pasando.
+    validations:
+      required: true
+
+  - type: textarea
+    id: out_of_scope
+    attributes:
+      label: Fuera de Alcance
+      description: Opcional. Indicá qué NO debe tocar el agente en esta issue.
+      placeholder: "- No modificar flujos de autenticación ni migrar tablas existentes."
+    validations:
+      required: false

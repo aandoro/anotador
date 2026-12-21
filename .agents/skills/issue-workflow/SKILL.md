@@ -1,0 +1,52 @@
+---
+name: issue-workflow
+description: >-
+  Usa esta skill al tomar, analizar o implementar una issue de GitHub de
+  ForgiaLab, tanto en modo interactivo como en modo autónomo (GitHub Actions
+  con etiqueta ai-ready).
+---
+
+# Protocolo de Ejecución de Issues (`issue-workflow`)
+
+Esta skill define el procedimiento estándar para resolver una issue de GitHub de punta a punta respetando la gobernanza de [`AGENTS.md`](../../../AGENTS.md).
+
+## 1. Preparación y Contexto Mínimo
+1. Lee `AGENTS.md` (si no está ya inyectado en contexto).
+2. Identifica de la issue (y comentarios adicionales):
+   - **Ámbito (`scope`)**: `backend`, `frontend`, `full-stack` o `docs/ci`.
+   - **Dependencias (`Depends-on`)**: verifica que ya estén resueltas.
+   - **Criterios de Aceptación** y **Fuera de Alcance**.
+3. **No escanees todo el repositorio**: lee solo los archivos referenciados o estrictamente relacionados con el módulo afectado.
+
+## 2. Análisis (`analista`)
+1. Delega al subagente **`analista`** la lectura puntual de los archivos involucrados y la especificación técnica.
+2. Verifica su estado:
+   - **`BLOCKED`** (falta información crítica o hay contradicción no inferible en modo autónomo CI):
+     - **No modifiques ningún archivo del repositorio.**
+     - Escribe en `/tmp/agent_blocked.md` el motivo exacto y las preguntas concretas para el usuario.
+     - Finaliza la ejecución de inmediato.
+   - **`READY`**:
+     - En **modo interactivo**: presenta la especificación al usuario y espera su **OK** explícito antes de pasar al paso 3.
+     - En **modo autónomo CI (`ai-ready`)**: la etiqueta `ai-ready` constituye el OK; continúa directamente al paso 3.
+
+## 3. Implementación (`backend-dev` / `frontend-dev`)
+- Si `scope == backend`: delega a **`backend-dev`**.
+- Si `scope == frontend`: delega a **`frontend-dev`**.
+- Si `scope == full-stack`: una vez cerrado el contrato JSON (`snake_case` ↔ `camelCase`) por `analista`, delega a **`backend-dev`** y **`frontend-dev`** (pueden ejecutarse en paralelo).
+- Si `scope == docs/ci`: aplica directamente los cambios mínimos solicitados respetando las reglas del repo.
+
+## 4. Revisión QA (`reviewer`)
+1. Delega al subagente **`reviewer`** con el `git diff` y los criterios de aceptación de la issue.
+2. Si el dictamen es `[CAMBIOS REQUERIDOS]` o `[RECHAZADO]`:
+   - Reenvía únicamente los hallazgos bloqueantes/medios al especialista correspondiente (`backend-dev` o `frontend-dev`).
+   - Vuelve a validar con `reviewer`.
+   - **Tope en modo autónomo CI**: máximo **2 rondas** de corrección. Si tras 2 rondas persiste un hallazgo crítico, documenta el problema en `/tmp/agent_blocked.md` y no abras un PR roto.
+
+## 5. Cierre y Resumen de PR (Modo Autónomo CI)
+1. Asegúrate de **no** haber dejado logs ni archivos temporales dentro del repo (`agent_log.txt`, `issue_body.md`, `.env`, etc.).
+2. Escribe en `/tmp/pr_summary.md` un resumen breve y estructurado en Markdown:
+   - **Resumen de cambios**: lista de archivos y qué cambió.
+   - **Criterios de aceptación**: checklist `- [x]` / `- [ ]` con evidencia.
+   - **Verificación ejecutada**: comandos corridos (`pytest`, `flutter analyze`, `flutter test`) y su resultado real.
+   - **Notas / Suposiciones** (si las hubo, o aviso si requiere aplicar una migración SQL manual en Supabase).
+3. **No** ejecutes `git push`, ni cambies de rama, ni crees el PR manualmente; eso lo hace el workflow de GitHub Actions.

@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Plantilla interna de Features (Referencia)
+    url: https://github.com/aandoro/anotador/blob/main/docs/features/TEMPLATE.md
+    about: Guía de referencia del repositorio para redactar especificaciones funcionales.
