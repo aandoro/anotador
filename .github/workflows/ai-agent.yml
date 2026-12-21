@@ -22,7 +22,7 @@ permissions:
 jobs:
   work-on-issue:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     # Si se disparó por pull_request, solo corre si efectivamente se mergeó
     if: github.event_name != 'pull_request' || github.event.pull_request.merged == true
 
@@ -44,20 +44,77 @@ jobs:
               res = subprocess.run(["gh"] + args, capture_output=True, text=True, check=True)
               return res.stdout.strip()
 
+          def extract_section(body, heading_pattern):
+              match = re.search(
+                  rf"^###\s*(?:{heading_pattern})\s*\r?\n(.*?)(?=^###\s|\Z)",
+                  body,
+                  re.IGNORECASE | re.MULTILINE | re.DOTALL,
+              )
+              return match.group(1).strip() if match else ""
+
+          def extract_dependencies(body):
+              dep_numbers = []
+              for match in re.findall(r"Depends-on:\s*([^\n\r]+)", body, re.IGNORECASE):
+                  dep_numbers.extend(re.findall(r"#(\d+)", match))
+              deps_section = extract_section(body, r"Dependencias|Dependencies")
+              if deps_section and deps_section.lower() != "_no response_":
+                  dep_numbers.extend(re.findall(r"#(\d+)", deps_section))
+              return list(dict.fromkeys(dep_numbers))
+
+          def detect_scope(body, labels):
+              scope_section = extract_section(body, r"Ámbito|Ambito|Scope")
+              if scope_section and scope_section.lower() != "_no response_":
+                  candidate = scope_section.splitlines()[0].strip().lower()
+                  if candidate in {"backend", "frontend", "full-stack", "docs/ci"}:
+                      return candidate
+
+              label_names = {l.get("name", "").strip().lower() for l in labels}
+              for candidate in ("full-stack", "backend", "frontend", "docs/ci"):
+                  if candidate in label_names:
+                      return candidate
+              return ""
+
+          def resolve_toolchains(scope, body):
+              if scope == "backend":
+                  return True, False
+              if scope == "frontend":
+                  return False, True
+              if scope == "full-stack":
+                  return True, True
+              if scope == "docs/ci":
+                  return False, False
+
+              lower = body.lower()
+              need_py = bool(re.search(r"\b(backend|python|fastapi|pytest|supabase)\b|\.py\b", lower))
+              need_fl = bool(re.search(r"\b(frontend|flutter|dart|provider|widget)\b|\.dart\b", lower))
+              return need_py, need_fl
+
+          def write_output(key, value):
+              val = str(value)
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+                  if "\n" in val or "\r" in val:
+                      delimiter = "__GHO_EOF__"
+                      while delimiter in val:
+                          delimiter += "_"
+                      f.write(f"{key}<<{delimiter}\n{val}\n{delimiter}\n")
+                  else:
+                      f.write(f"{key}={val}\n")
+
           # 1. Traer issues abiertas con label ai-ready (de la más vieja a la más nueva)
-          raw = run_gh(["issue", "list", "--label", "ai-ready", "--state", "open", "--json", "number,title,body", "--limit", "20"])
+          raw = run_gh([
+              "issue", "list",
+              "--label", "ai-ready",
+              "--state", "open",
+              "--json", "number,title,body,labels",
+              "--limit", "20",
+          ])
           issues = sorted(json.loads(raw), key=lambda x: x["number"])
 
           selected = None
           for issue in issues:
               num = issue["number"]
               body = issue.get("body") or ""
-
-              # 2. Chequear si tiene dependencias: "Depends-on: #12" o "Depends-on: #12, #15"
-              deps_match = re.findall(r"Depends-on:\s*([^\n\r]+)", body, re.IGNORECASE)
-              dep_numbers = []
-              for match in deps_match:
-                  dep_numbers.extend(re.findall(r"#(\d+)", match))
+              dep_numbers = extract_dependencies(body)
 
               blocked = False
               for dep in dep_numbers:
@@ -75,23 +132,36 @@ jobs:
 
           if not selected:
               print("No hay issues ai-ready desbloqueadas.")
-              with open(os.environ["GITHUB_OUTPUT"], "a") as f:
-                  f.write("found=false\n")
+              write_output("found", "false")
           else:
               num = selected["number"]
-              print(f"Issue seleccionada: #{num} - {selected['title']}")
+              title = selected["title"]
+              body = selected.get("body") or ""
+              scope = detect_scope(body, selected.get("labels") or [])
+              install_py, install_fl = resolve_toolchains(scope, f"{title}\n{body}")
+              effective_scope = scope or (
+                  "full-stack" if (install_py and install_fl)
+                  else "backend" if install_py
+                  else "frontend" if install_fl
+                  else "docs/ci"
+              )
 
-              # 3. Traer comentarios previos para que lea tu feedback si la re-etiquetaste
+              print(f"Issue seleccionada: #{num} - {title}")
+              print(f"Scope detectado: {effective_scope} (python={install_py}, flutter={install_fl})")
+
               comments_raw = run_gh(["issue", "view", str(num), "--json", "comments", "-q", ".comments[].body"])
-              full_body = selected.get("body") or ""
+              full_body = body
               if comments_raw:
                   full_body += "\n\n## Comentarios / Feedback adicional:\n" + comments_raw
 
-              with open(os.environ["GITHUB_OUTPUT"], "a") as f:
-                  f.write("found=true\n")
-                  f.write(f"number={num}\n")
-                  f.write(f"title={selected['title']}\n")
-              with open("issue_body.md", "w") as f:
+              write_output("found", "true")
+              write_output("number", num)
+              write_output("title", title)
+              write_output("scope", effective_scope)
+              write_output("install_python", str(install_py).lower())
+              write_output("install_flutter", str(install_fl).lower())
+
+              with open("/tmp/issue_body.md", "w", encoding="utf-8") as f:
                   f.write(full_body)
           EOF
 
@@ -101,12 +171,39 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUM: ${{ steps.find_issue.outputs.number }}
         run: |
+          gh label create "ai-in-progress" --color "FFFF00" --description "Issue tomada por el agente de IA" 2>/dev/null || true
+          gh label create "ai-blocked" --color "D93F0B" --description "Issue bloqueada o fallida al procesar con IA" 2>/dev/null || true
+          gh label create "ai-review" --color "0E8A16" --description "PR abierto por el agente listo para revisión" 2>/dev/null || true
           gh issue edit "$ISSUE_NUM" --remove-label "ai-ready" --add-label "ai-in-progress"
           git config user.name "forgialab-bot"
           git config user.email "forgialab-bot@users.noreply.github.com"
-          git checkout -b "feat/issue-${ISSUE_NUM}"
+          git checkout -B "feat/issue-${ISSUE_NUM}"
 
-      - name: Configurar Node.js e instalar Gemini CLI
+      - name: Configurar Python e instalar dependencias de backend
+        if: steps.find_issue.outputs.found == 'true' && steps.find_issue.outputs.install_python == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Instalar requirements de backend
+        if: steps.find_issue.outputs.found == 'true' && steps.find_issue.outputs.install_python == 'true'
+        run: pip install -r backend/requirements.txt
+
+      - name: Configurar Flutter
+        if: steps.find_issue.outputs.found == 'true' && steps.find_issue.outputs.install_flutter == 'true'
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Instalar dependencias de frontend
+        if: steps.find_issue.outputs.found == 'true' && steps.find_issue.outputs.install_flutter == 'true'
+        working-directory: frontend
+        run: flutter pub get
+
+      - name: Configurar Node.js
         if: steps.find_issue.outputs.found == 'true'
         uses: actions/setup-node@v4
         with:
@@ -124,22 +221,32 @@ jobs:
           GEMINI_CLI_TRUST_WORKSPACE: "true"
           ISSUE_NUM: ${{ steps.find_issue.outputs.number }}
           ISSUE_TITLE: ${{ steps.find_issue.outputs.title }}
+          ISSUE_SCOPE: ${{ steps.find_issue.outputs.scope }}
         run: |
           set -o pipefail
-          ISSUE_BODY=$(cat issue_body.md)
-          rm -f issue_body.md
+          ISSUE_BODY=$(cat /tmp/issue_body.md)
+          rm -f /tmp/issue_body.md
 
-          PROMPT="Sos el software developer de ForgiaLab.
-          Tenés asignada la Issue #${ISSUE_NUM}: ${ISSUE_TITLE}.
+          PROMPT="Sos el Orquestador de ForgiaLab operando en MODO AUTÓNOMO / ISSUE CI.
+          La etiqueta ai-ready ya constituye el OK explícito del usuario para implementar.
+
+          Issue #${ISSUE_NUM}: ${ISSUE_TITLE}
+          Ámbito detectado (SCOPE): ${ISSUE_SCOPE}
 
           Descripción y comentarios de la issue:
           ${ISSUE_BODY}
 
           Reglas obligatorias:
-          1. Si existe AGENTS.md, leelo primero. Leé SOLO los archivos estrictamente necesarios para esta issue (no escanees todo el repo).
-          2. Implementá la solución de forma limpia y mínima, respetando la arquitectura existente.
-          3. Si tocaste código, corré solo el test o lint del archivo/módulo afectado y corregí errores.
-          4. NO hagas push ni cambies de rama. Solo dejá los cambios guardados en el working tree."
+          1. Seguí AGENTS.md (cargado desde .gemini/settings.json) y la skill issue-workflow (.agents/skills/issue-workflow/SKILL.md).
+          2. Coordiná los 4 subagentes disponibles en .gemini/agents/:
+             - Primero delegá en @analista (solo lectura) para evaluar completitud, mapear solo los archivos necesarios y definir contratos y criterios verificables.
+             - Si @analista reporta BLOCKED por falta de información crítica no inferible, NO modifiques ningún archivo del repo, escribí el motivo y preguntas concretas en /tmp/agent_blocked.md y finalizá.
+             - Si está READY, delegá en @backend-dev y/o @frontend-dev según SCOPE (${ISSUE_SCOPE}).
+             - Luego delegá en @reviewer (máx. 2 rondas de corrección). Si persisten hallazgos críticos tras 2 rondas, escribí el detalle en /tmp/agent_blocked.md.
+          3. Hacé cambios mínimos, limpios y respetando la arquitectura existente y las skills en .agents/skills/.
+          4. Corré únicamente tests/lint de los archivos o módulos afectados y corregí errores.
+          5. Cuando termines con éxito, escribí un resumen técnico breve del PR en /tmp/pr_summary.md (cambios, checklist de criterios y resultado de tests).
+          6. NO hagas push, NO cambies de rama y NO dejes logs ni archivos temporales dentro del repositorio."
 
           MODELS=$(curl -s "https://generativelanguage.googleapis.com/v1beta/models?key=${GEMINI_API_KEY}" \
             | python3 -c "
@@ -158,10 +265,21 @@ jobs:
           SUCCESS=false
           for MODEL in $MODELS; do
             echo "Probando modelo: $MODEL"
-            if timeout 180s gemini -m "$MODEL" -p "$PROMPT" --yolo 2>&1 | tee agent_log.txt; then
+            git reset --hard HEAD
+            git clean -fd
+            rm -f /tmp/pr_summary.md /tmp/agent_blocked.md
+
+            if timeout 420s gemini -m "$MODEL" -p "$PROMPT" --yolo 2>&1 | tee /tmp/agent_log.txt; then
               SUCCESS=true
               break
             fi
+
+            if [ -s /tmp/agent_blocked.md ]; then
+              echo "El agente reportó bloqueo controlado en /tmp/agent_blocked.md; no se reintentan otros modelos."
+              SUCCESS=true
+              break
+            fi
+
             echo "Falló $MODEL, esperando 65s para resetear TPM antes del siguiente..."
             sleep 65
           done
@@ -171,14 +289,90 @@ jobs:
             exit 1
           fi
 
+      - name: Verificar cambios antes de abrir PR
+        id: verify_changes
+        if: steps.find_issue.outputs.found == 'true' && steps.run_agent.outcome == 'success'
+        env:
+          INSTALL_PYTHON: ${{ steps.find_issue.outputs.install_python }}
+          INSTALL_FLUTTER: ${{ steps.find_issue.outputs.install_flutter }}
+        run: |
+          set -euo pipefail
+          rm -f /tmp/verify_log.txt
+
+          if [ -s /tmp/agent_blocked.md ]; then
+            echo "Issue marcada como bloqueada por el agente; se omite verificación."
+            exit 0
+          fi
+
+          STATUS="$(git status --porcelain -uall)"
+          if [ -z "$STATUS" ]; then
+            echo "No hay cambios en el working tree; se omite verificación."
+            exit 0
+          fi
+
+          echo "Ejecutando validador de diff/capas/secretos..."
+          python3 - <<'EOF'
+          import json, subprocess, sys
+          proc = subprocess.run(
+              [sys.executable, ".agents/scripts/hooks/check_diff.py", "--platform", "gemini-cli"],
+              input="{}",
+              capture_output=True,
+              text=True,
+              check=True,
+          )
+          data = json.loads(proc.stdout)
+          if data.get("decision") == "deny":
+              reason = data.get("reason", "Validación de diff rechazada.")
+              print(reason, file=sys.stderr)
+              with open("/tmp/verify_log.txt", "a", encoding="utf-8") as f:
+                  f.write(reason + "\n")
+              sys.exit(1)
+          print("check_diff.py OK")
+          EOF
+
+          BACKEND_CHANGED=false
+          FRONTEND_CHANGED=false
+          CHANGED_FILES=$(echo "$STATUS" | sed -E 's/^.. //; s/^.* -> //; s/^"//; s/"$//')
+          if echo "$CHANGED_FILES" | grep -q '^backend/'; then
+            BACKEND_CHANGED=true
+          fi
+          if echo "$CHANGED_FILES" | grep -q '^frontend/'; then
+            FRONTEND_CHANGED=true
+          fi
+
+          if [ "$BACKEND_CHANGED" = "true" ] && [ "$INSTALL_PYTHON" = "true" ]; then
+            echo "Ejecutando pytest en backend/..."
+            (cd backend && python3 -m pytest -q) 2>&1 | tee -a /tmp/verify_log.txt
+          elif [ "$BACKEND_CHANGED" = "true" ]; then
+            echo "Aviso: hubo cambios en backend/ pero Python no fue instalado para este ámbito." | tee -a /tmp/verify_log.txt
+          fi
+
+          if [ "$FRONTEND_CHANGED" = "true" ] && [ "$INSTALL_FLUTTER" = "true" ]; then
+            echo "Ejecutando flutter analyze y flutter test en frontend/..."
+            (cd frontend && flutter analyze && flutter test) 2>&1 | tee -a /tmp/verify_log.txt
+          elif [ "$FRONTEND_CHANGED" = "true" ]; then
+            echo "Aviso: hubo cambios en frontend/ pero Flutter no fue instalado para este ámbito." | tee -a /tmp/verify_log.txt
+          fi
+
       - name: Commit, Push y Abrir PR
         id: create_pr
-        if: steps.find_issue.outputs.found == 'true' && steps.run_agent.outcome == 'success'
+        if: steps.find_issue.outputs.found == 'true' && steps.run_agent.outcome == 'success' && steps.verify_changes.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUM: ${{ steps.find_issue.outputs.number }}
           ISSUE_TITLE: ${{ steps.find_issue.outputs.title }}
         run: |
+          if [ -s /tmp/agent_blocked.md ]; then
+            {
+              echo "⚠️ El agente marcó esta issue como bloqueada antes de implementar:"
+              echo ""
+              cat /tmp/agent_blocked.md
+            } > /tmp/blocked_comment.md
+            gh issue comment "$ISSUE_NUM" --body-file /tmp/blocked_comment.md
+            gh issue edit "$ISSUE_NUM" --remove-label "ai-in-progress" --add-label "ai-blocked"
+            exit 0
+          fi
+
           if [ -z "$(git status --porcelain)" ]; then
             echo "El agente no generó cambios."
             gh issue comment "$ISSUE_NUM" --body "⚠️ El agente corrió pero no generó cambios en el repo. Revisar si falta contexto en la issue."
@@ -188,31 +382,61 @@ jobs:
 
           git add -A
           git commit -m "feat: resolve issue #${ISSUE_NUM} - ${ISSUE_TITLE}"
-          git push -u origin "feat/issue-${ISSUE_NUM}"
+          git push --force-with-lease -u origin "feat/issue-${ISSUE_NUM}"
 
-          gh pr create \
-            --title "feat(#${ISSUE_NUM}): ${ISSUE_TITLE}" \
-            --body "Closes #${ISSUE_NUM}
+          {
+            echo "Closes #${ISSUE_NUM}"
+            echo ""
+            if [ -s /tmp/pr_summary.md ]; then
+              cat /tmp/pr_summary.md
+            else
+              echo "PR generado automáticamente por el agente para la issue #${ISSUE_NUM}."
+              echo "Revisar el diff y los checks antes de mergear."
+            fi
+          } > /tmp/final_pr_body.md
 
-          PR generado automáticamente por el agente para la issue #${ISSUE_NUM}.
-          Revisar el diff y los checks antes de mergear." \
-            --base main \
-            --head "feat/issue-${ISSUE_NUM}"
+          EXISTING_PR=$(gh pr list --head "feat/issue-${ISSUE_NUM}" --state open --json number -q '.[0].number')
+          if [ -n "$EXISTING_PR" ]; then
+            gh pr edit "$EXISTING_PR" --title "feat(#${ISSUE_NUM}): ${ISSUE_TITLE}" --body-file /tmp/final_pr_body.md
+            gh pr comment "$EXISTING_PR" --body "🔄 El agente actualizó esta rama tras el último reintento de la issue #${ISSUE_NUM}."
+          else
+            gh pr create \
+              --title "feat(#${ISSUE_NUM}): ${ISSUE_TITLE}" \
+              --body-file /tmp/final_pr_body.md \
+              --base main \
+              --head "feat/issue-${ISSUE_NUM}"
+          fi
 
-      - name: Marcar como ai-blocked si falló el agente
+          gh issue edit "$ISSUE_NUM" --remove-label "ai-in-progress" --add-label "ai-review"
+
+      - name: Marcar como ai-blocked si falló
         if: failure() && steps.find_issue.outputs.found == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUM: ${{ steps.find_issue.outputs.number }}
         run: |
           gh issue edit "$ISSUE_NUM" --remove-label "ai-in-progress" --add-label "ai-blocked"
-          ERROR_SNIPPET=$(tail -n 40 agent_log.txt 2>/dev/null || echo "No se generó log del agente.")
-          gh issue comment "$ISSUE_NUM" --body "❌ El agente falló al procesar esta issue.
+          if [ -s /tmp/verify_log.txt ]; then
+            LOG_SOURCE="verificación determinista (/tmp/verify_log.txt)"
+            ERROR_SNIPPET=$(tail -n 40 /tmp/verify_log.txt)
+          elif [ -s /tmp/agent_log.txt ]; then
+            LOG_SOURCE="agente (/tmp/agent_log.txt)"
+            ERROR_SNIPPET=$(tail -n 40 /tmp/agent_log.txt)
+          else
+            LOG_SOURCE="ejecución"
+            ERROR_SNIPPET="No se generó log."
+          fi
 
-          <details>
-          <summary>Ver últimas líneas del log</summary>
+          {
+            echo "❌ El workflow falló al procesar esta issue (último log: ${LOG_SOURCE})."
+            echo ""
+            echo "<details>"
+            echo "<summary>Ver últimas líneas del log</summary>"
+            echo ""
+            echo '```text'
+            echo "${ERROR_SNIPPET}"
+            echo '```'
+            echo "</details>"
+          } > /tmp/error_comment.md
 
-          \`\`\`text
-          ${ERROR_SNIPPET}
-          \`\`\`
-          </details>"
+          gh issue comment "$ISSUE_NUM" --body-file /tmp/error_comment.md

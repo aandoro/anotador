@@ -1,0 +1,25 @@
+{
+  "forgialab-safety-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command|write_to_file|replace_file_content|view_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./scripts/hooks/guard_tool.py --platform antigravity",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "forgialab-diff-validator": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python3 ./scripts/hooks/check_diff.py --platform antigravity",
+        "timeout": 15
+      }
+    ]
+  }
+}

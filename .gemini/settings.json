@@ -1,0 +1,38 @@
+{
+  "context": {
+    "fileName": ["AGENTS.md", "GEMINI.md"]
+  },
+  "hooksConfig": {
+    "enabled": true
+  },
+  "hooks": {
+    "BeforeTool": [
+      {
+        "matcher": "run_shell_command|write_file|replace|read_file",
+        "hooks": [
+          {
+            "name": "forgialab-safety-guard",
+            "type": "command",
+            "command": "python3 .agents/scripts/hooks/guard_tool.py --platform gemini-cli",
+            "timeout": 10000,
+            "description": "Bloquea comandos git/shell destructivos y acceso a archivos sensibles (.env, claves)."
+          }
+        ]
+      }
+    ],
+    "AfterAgent": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "name": "forgialab-diff-validator",
+            "type": "command",
+            "command": "python3 .agents/scripts/hooks/check_diff.py --platform gemini-cli",
+            "timeout": 15000,
+            "description": "Valida arquitectura de capas backend, ausencia de secretos y archivos prohibidos antes de cerrar."
+          }
+        ]
+      }
+    ]
+  }
+}

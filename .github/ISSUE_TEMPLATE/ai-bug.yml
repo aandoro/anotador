@@ -1,0 +1,85 @@
+name: "Bug Fix (AI-Ready)"
+description: Plantilla estructurada para reportar bugs procesables por los agentes de ForgiaLab.
+title: "[BUG]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Completá los campos obligatorios. **No** se agrega `ai-ready` automáticamente: agregá la etiqueta `ai-ready` cuando el reporte esté listo para el agente.
+
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Ámbito
+      description: Determina qué entorno instala el CI y qué subagente investiga/corrige el bug.
+      options:
+        - backend
+        - frontend
+        - full-stack
+        - docs/ci
+    validations:
+      required: true
+
+  - type: input
+    id: depends_on
+    attributes:
+      label: Dependencias
+      description: Opcional. Formato exacto si requiere que otra issue se cierre antes.
+      placeholder: "Depends-on: #12"
+    validations:
+      required: false
+
+  - type: textarea
+    id: current_behavior
+    attributes:
+      label: Comportamiento Actual
+      description: ¿Qué está fallando actualmente?
+      placeholder: Describí el error observado.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected_behavior
+    attributes:
+      label: Comportamiento Esperado
+      description: ¿Qué debería ocurrir en su lugar?
+      placeholder: Describí el comportamiento correcto.
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro_steps
+    attributes:
+      label: Pasos o Logs de Reproducción
+      description: Pasos mínimos, payload HTTP o stacktrace relevante.
+      placeholder: |
+        1. ...
+        2. ...
+        Log / error:
+    validations:
+      required: true
+
+  - type: textarea
+    id: references
+    attributes:
+      label: Archivos Sospechosos / Referencia
+      description: Opcional. Rutas concretas para acotar el análisis.
+      placeholder: |
+        - backend/app/services/...
+        - frontend/lib/features/...
+    validations:
+      required: false
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Criterios de Aceptación
+      description: Checklist verificable que auditará el subagente reviewer.
+      value: |
+        - [ ] El bug ya no se reproduce.
+        - [ ] Test de regresión agregado y pasando.
+        - [ ] Sin cambios fuera del alcance del bug.
+    validations:
+      required: true

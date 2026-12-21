@@ -113,3 +113,5 @@ Desktop.ini
 logs/
 temp/
 tmp/
+agent_log.txt
+issue_body.md
