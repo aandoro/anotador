@@ -26,6 +26,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Future<void> _loadAthletes() async {
+    if (!mounted) return;
+    // Solo los entrenadores tienen atletas vinculados: evita un request
+    // innecesario (y un 403) para los atletas.
+    if (context.read<AuthProvider>().currentUser?.isTrainer != true) return;
     try {
       final result =
           await context.read<ApiClient>().get(ApiEndpoints.trainerAthletes) as List<dynamic>;

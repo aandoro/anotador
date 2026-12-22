@@ -26,6 +26,11 @@ class ApiClient {
   final http.Client _client;
   final Duration _timeout;
   String? _authToken;
+  Future<String?>? _refreshFuture;
+
+  /// Callback para renovar el token ante un 401. Devuelve el nuevo token o
+  /// `null` si no se pudo renovar. Lo configura el repositorio de auth.
+  Future<String?> Function()? onUnauthorized;
 
   ApiClient({
     http.Client? client,
@@ -37,12 +42,61 @@ class ApiClient {
     _authToken = token;
   }
 
-  Map<String, String> _buildHeaders(Map<String, String>? extra) {
+  bool _isPublicAuthEndpoint(Uri uri) {
+    final path = uri.path.replaceAll(RegExp(r'/+$'), '');
+    return path.endsWith('/auth/login') ||
+        path.endsWith('/auth/register') ||
+        path.endsWith('/auth/refresh') ||
+        path.endsWith('/auth/forgot-password') ||
+        path.endsWith('/auth/reset-password');
+  }
+
+  Future<String?> _runRefresh(Future<String?> Function() handler) async {
+    try {
+      return await handler();
+    } catch (_) {
+      return null;
+    } finally {
+      _refreshFuture = null;
+    }
+  }
+
+  /// Ejecuta la petición y, si responde 401 con un token activo, intenta
+  /// renovarlo una sola vez (single-flight) y reintenta la petición.
+  Future<http.Response> _send(
+    Uri uri,
+    Future<http.Response> Function() request,
+  ) async {
+    final tokenAtStart = _authToken;
+    final response = await request();
+    final handler = onUnauthorized;
+    if (_isPublicAuthEndpoint(uri) ||
+        response.statusCode != 401 ||
+        handler == null ||
+        tokenAtStart == null ||
+        tokenAtStart.isEmpty) {
+      return response;
+    }
+
+    if (_authToken != null &&
+        _authToken!.isNotEmpty &&
+        _authToken != tokenAtStart) {
+      return request();
+    }
+
+    final newToken = await (_refreshFuture ??= _runRefresh(handler));
+    if (newToken == null || newToken.isEmpty) return response;
+    _authToken = newToken;
+    return request();
+  }
+
+  Map<String, String> _buildHeaders(Map<String, String>? extra, {Uri? uri}) {
     final headers = <String, String>{
       'Content-Type': 'application/json',
       'Accept': 'application/json',
     };
-    if (_authToken != null && _authToken!.isNotEmpty) {
+    final includeAuth = uri == null || !_isPublicAuthEndpoint(uri);
+    if (includeAuth && _authToken != null && _authToken!.isNotEmpty) {
       headers['Authorization'] = 'Bearer $_authToken';
     }
     if (extra != null) {
@@ -54,12 +108,16 @@ class ApiClient {
   Future<dynamic> get(String url, {Map<String, String>? headers}) async {
     try {
       final uri = Uri.parse(url);
-      final response = await _client
-          .get(uri, headers: _buildHeaders(headers))
-          .timeout(_timeout);
+      final response = await _send(
+        uri,
+        () => _client
+            .get(uri, headers: _buildHeaders(headers, uri: uri))
+            .timeout(_timeout),
+      );
       return _processResponse(response);
     } on TimeoutException {
-      throw NetworkException('Tiempo de espera agotado al conectar al servidor.');
+      throw NetworkException(
+          'Tiempo de espera agotado al conectar al servidor.');
     } on http.ClientException catch (e) {
       throw NetworkException('Error de red: ${e.message}');
     } catch (e) {
@@ -73,19 +131,28 @@ class ApiClient {
     return response.bodyBytes;
   }
 
-  Future<http.Response> getFile(String url, {Map<String, String>? headers}) async {
+  Future<http.Response> getFile(String url,
+      {Map<String, String>? headers}) async {
     try {
-      final response = await _client.get(
-        Uri.parse(url),
-        headers: _buildHeaders(headers),
-      ).timeout(_timeout);
+      final uri = Uri.parse(url);
+      final response = await _send(
+        uri,
+        () => _client
+            .get(
+              uri,
+              headers: _buildHeaders(headers, uri: uri),
+            )
+            .timeout(_timeout),
+      );
       if (response.statusCode >= 200 && response.statusCode < 300) {
         return response;
       }
       _processResponse(response);
-      throw ApiException('Error descargando el archivo', statusCode: response.statusCode);
+      throw ApiException('Error descargando el archivo',
+          statusCode: response.statusCode);
     } on TimeoutException {
-      throw NetworkException('Tiempo de espera agotado al descargar el archivo.');
+      throw NetworkException(
+          'Tiempo de espera agotado al descargar el archivo.');
     } on http.ClientException catch (e) {
       throw NetworkException('Error de red: ${e.message}');
     }
@@ -98,16 +165,20 @@ class ApiClient {
   }) async {
     try {
       final uri = Uri.parse(url);
-      final response = await _client
-          .post(
-            uri,
-            headers: _buildHeaders(headers),
-            body: body != null ? json.encode(body) : null,
-          )
-          .timeout(_timeout);
+      final response = await _send(
+        uri,
+        () => _client
+            .post(
+              uri,
+              headers: _buildHeaders(headers, uri: uri),
+              body: body != null ? json.encode(body) : null,
+            )
+            .timeout(_timeout),
+      );
       return _processResponse(response);
     } on TimeoutException {
-      throw NetworkException('Tiempo de espera agotado al conectar al servidor.');
+      throw NetworkException(
+          'Tiempo de espera agotado al conectar al servidor.');
     } on http.ClientException catch (e) {
       throw NetworkException('Error de red: ${e.message}');
     } catch (e) {
@@ -123,16 +194,20 @@ class ApiClient {
   }) async {
     try {
       final uri = Uri.parse(url);
-      final response = await _client
-          .put(
-            uri,
-            headers: _buildHeaders(headers),
-            body: body != null ? json.encode(body) : null,
-          )
-          .timeout(_timeout);
+      final response = await _send(
+        uri,
+        () => _client
+            .put(
+              uri,
+              headers: _buildHeaders(headers, uri: uri),
+              body: body != null ? json.encode(body) : null,
+            )
+            .timeout(_timeout),
+      );
       return _processResponse(response);
     } on TimeoutException {
-      throw NetworkException('Tiempo de espera agotado al conectar al servidor.');
+      throw NetworkException(
+          'Tiempo de espera agotado al conectar al servidor.');
     } on http.ClientException catch (e) {
       throw NetworkException('Error de red: ${e.message}');
     } catch (e) {
@@ -147,12 +222,16 @@ class ApiClient {
   }) async {
     try {
       final uri = Uri.parse(url);
-      final response = await _client
-          .delete(uri, headers: _buildHeaders(headers))
-          .timeout(_timeout);
+      final response = await _send(
+        uri,
+        () => _client
+            .delete(uri, headers: _buildHeaders(headers, uri: uri))
+            .timeout(_timeout),
+      );
       return _processResponse(response);
     } on TimeoutException {
-      throw NetworkException('Tiempo de espera agotado al conectar al servidor.');
+      throw NetworkException(
+          'Tiempo de espera agotado al conectar al servidor.');
     } on http.ClientException catch (e) {
       throw NetworkException('Error de red: ${e.message}');
     } catch (e) {
@@ -170,39 +249,41 @@ class ApiClient {
   }) async {
     try {
       final uri = Uri.parse(url);
-      final request = http.MultipartRequest('POST', uri);
-
-      if (_authToken != null && _authToken!.isNotEmpty) {
-        request.headers['Authorization'] = 'Bearer $_authToken';
+      Future<http.Response> sendOnce() async {
+        final request = http.MultipartRequest('POST', uri);
+        if (!_isPublicAuthEndpoint(uri) &&
+            _authToken != null &&
+            _authToken!.isNotEmpty) {
+          request.headers['Authorization'] = 'Bearer $_authToken';
+        }
+        if (headers != null) {
+          request.headers.addAll(headers);
+        }
+        final ext = filename.split('.').last.toLowerCase();
+        MediaType? mediaType;
+        if (ext == 'jpg' || ext == 'jpeg') {
+          mediaType = MediaType('image', 'jpeg');
+        } else if (ext == 'png') {
+          mediaType = MediaType('image', 'png');
+        } else if (ext == 'webp') {
+          mediaType = MediaType('image', 'webp');
+        } else if (ext == 'xlsx') {
+          mediaType = MediaType(
+            'application',
+            'vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          );
+        }
+        request.files.add(http.MultipartFile.fromBytes(
+          fieldName,
+          bytes,
+          filename: filename,
+          contentType: mediaType,
+        ));
+        final streamed = await request.send().timeout(_timeout);
+        return http.Response.fromStream(streamed);
       }
-      if (headers != null) {
-        request.headers.addAll(headers);
-      }
 
-      final ext = filename.split('.').last.toLowerCase();
-      MediaType? mediaType;
-      if (ext == 'jpg' || ext == 'jpeg') {
-        mediaType = MediaType('image', 'jpeg');
-      } else if (ext == 'png') {
-        mediaType = MediaType('image', 'png');
-      } else if (ext == 'webp') {
-        mediaType = MediaType('image', 'webp');
-      } else if (ext == 'xlsx') {
-        mediaType = MediaType(
-          'application',
-          'vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        );
-      }
-
-      request.files.add(http.MultipartFile.fromBytes(
-        fieldName,
-        bytes,
-        filename: filename,
-        contentType: mediaType,
-      ));
-
-      final streamedResponse = await request.send().timeout(_timeout);
-      final response = await http.Response.fromStream(streamedResponse);
+      final response = await _send(uri, sendOnce);
       return _processResponse(response);
     } on TimeoutException {
       throw NetworkException('Tiempo de espera agotado al subir el archivo.');

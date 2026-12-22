@@ -5,6 +5,8 @@ import 'core/network/api_client.dart';
 import 'core/constants/supabase_config.dart';
 import 'core/constants/app_colors.dart';
 import 'core/theme/app_theme.dart';
+import 'core/utils/browser_url_cleaner.dart';
+import 'core/utils/url_sanitizer.dart';
 import 'features/auth/data/datasources/auth_local_datasource.dart';
 import 'features/auth/data/datasources/auth_remote_datasource.dart';
 import 'features/auth/data/repositories/auth_repository.dart';
@@ -49,13 +51,21 @@ Future<void> main() async {
         Provider<ApiClient>.value(value: apiClient),
         Provider<SponsorRemoteDataSource>.value(value: sponsorDataSource),
         ChangeNotifierProvider(
-          create: (_) => AuthProvider(repository: authRepository),
-        ),
-        ChangeNotifierProvider(
           create: (_) => RecordsProvider(
             exerciseDataSource: exerciseDataSource,
             recordDataSource: personalRecordDataSource,
           ),
+        ),
+        ChangeNotifierProvider(
+          create: (context) {
+            final recordsProvider = context.read<RecordsProvider>();
+            final authProvider = AuthProvider(
+              repository: authRepository,
+              onSessionCleared: recordsProvider.clear,
+            );
+            authRepository.onSessionExpired = authProvider.handleSessionExpired;
+            return authProvider;
+          },
         ),
       ],
       child: const ForgiaLabApp(),
@@ -87,7 +97,9 @@ class ForgiaLabApp extends StatelessWidget {
 }
 
 class AuthWrapper extends StatefulWidget {
-  const AuthWrapper({super.key});
+  final Uri? initialUri;
+
+  const AuthWrapper({super.key, this.initialUri});
 
   @override
   State<AuthWrapper> createState() => _AuthWrapperState();
@@ -95,32 +107,50 @@ class AuthWrapper extends StatefulWidget {
 
 class _AuthWrapperState extends State<AuthWrapper> {
   bool _inviteSetupComplete = false;
+  late final Uri _callbackUri;
+  late bool _recoveryFlow;
+  String? _recoveryErrorMessage;
+  late bool _newInviteFlow;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    _callbackUri = widget.initialUri ?? Uri.base;
+    final fragment = tryParseUrlFragment(_callbackUri.fragment);
+    _recoveryFlow = _callbackUri.path.endsWith('/reset-password') ||
+        _callbackUri.queryParameters['auth_flow'] == 'recovery' ||
+        fragment['type'] == 'recovery';
+    _recoveryErrorMessage = recoveryLinkErrorMessage(_callbackUri);
+    _newInviteFlow =
+        _callbackUri.queryParameters['relationship_flow'] == 'invite' &&
+            fragment['type'] == 'invite';
+
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
       final auth = context.read<AuthProvider>();
       if (auth.status == AuthStatus.initial) {
-        auth.checkAuthStatus(authCallbackUri: Uri.base);
+        await auth.checkAuthStatus(authCallbackUri: _callbackUri);
       }
+      BrowserUrlCleaner.scrubCurrentUrl(currentUri: _callbackUri);
     });
+  }
+
+  void _returnToLoginFromRecovery() {
+    setState(() {
+      _recoveryFlow = false;
+      _recoveryErrorMessage = null;
+    });
+    BrowserUrlCleaner.scrubCurrentUrl(
+      currentUri: _callbackUri,
+      removeFlowParams: true,
+    );
+    Navigator.of(context).pushReplacementNamed('/login');
   }
 
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
     final status = auth.status;
-    final uri = Uri.base;
-    final fragment = uri.fragment.isEmpty
-        ? <String, String>{}
-        : Uri.splitQueryString(uri.fragment);
-    final recoveryFlow = uri.path.endsWith('/reset-password') ||
-        uri.queryParameters['auth_flow'] == 'recovery' ||
-        fragment['type'] == 'recovery';
-    final recoveryErrorMessage = recoveryLinkErrorMessage(uri);
-    final newInviteFlow = uri.queryParameters['relationship_flow'] == 'invite' &&
-        fragment['type'] == 'invite';
 
     if (status == AuthStatus.initial || status == AuthStatus.authenticating) {
       return const Scaffold(
@@ -140,34 +170,39 @@ class _AuthWrapperState extends State<AuthWrapper> {
       );
     }
 
-    if (recoveryFlow && recoveryErrorMessage != null) {
+    if (_recoveryFlow && _recoveryErrorMessage != null) {
       return ForgotPasswordScreen(
-        recoveryErrorMessage: recoveryErrorMessage,
-        onReturnToLogin: () {
-          Navigator.of(context).pushReplacementNamed('/login');
-        },
+        recoveryErrorMessage: _recoveryErrorMessage,
+        onReturnToLogin: _returnToLoginFromRecovery,
       );
     }
 
     if (status == AuthStatus.authenticated) {
-      if (recoveryFlow) {
+      if (_recoveryFlow) {
         return const ResetPasswordScreen(sessionRecovery: true);
       }
-      if (newInviteFlow && !_inviteSetupComplete) {
+      if (_newInviteFlow && !_inviteSetupComplete) {
         return CompleteInviteScreen(
-          onCompleted: () => setState(() => _inviteSetupComplete = true),
+          onCompleted: () {
+            setState(() {
+              _inviteSetupComplete = true;
+              _newInviteFlow = false;
+            });
+            BrowserUrlCleaner.scrubCurrentUrl(
+              currentUri: _callbackUri,
+              removeFlowParams: true,
+            );
+          },
         );
       }
       return const AppShell();
     }
 
-    if (recoveryFlow) {
+    if (_recoveryFlow) {
       return ForgotPasswordScreen(
         recoveryErrorMessage:
             'No pudimos validar el enlace. Puede haber vencido o ya haber sido utilizado. Solicita uno nuevo.',
-        onReturnToLogin: () {
-          Navigator.of(context).pushReplacementNamed('/login');
-        },
+        onReturnToLogin: _returnToLoginFromRecovery,
       );
     }
 
