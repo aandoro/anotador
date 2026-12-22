@@ -6,15 +6,18 @@ from urllib.parse import parse_qs
 
 import pytest
 from fastapi import HTTPException
+from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from app.core.config import settings
+from app.core.security import get_current_user
+from app.main import app
 from app.models.user import ProfileModel
 from app.schemas.auth import UserRegisterRequest
-from app.schemas.trainer import InvitationCreateRequest
+from app.schemas.trainer import AthleteDetailResponse, InvitationCreateRequest, UnlinkRequestResponse
 from app.schemas.user import UserProfileResponse
 from app.services.auth_service import AuthService, REGISTRATION_PENDING_MESSAGE
-from app.services.trainer_service import TrainerService
+from app.services.trainer_service import TrainerService, get_trainer_service
 
 
 def user(role="coach", email="coach@example.com", user_id="trainer-1", verified=True):
@@ -60,7 +63,7 @@ def test_public_registration_does_not_accept_or_assign_client_role():
         with pytest.raises(Exception):
             UserRegisterRequest(
                 email="athlete@example.com",
-                password="password",
+                password="Password1!",
                 first_name="A",
                 last_name="B",
                 role=role,
@@ -70,7 +73,7 @@ def test_public_registration_does_not_accept_or_assign_client_role():
     user_repo = RegistrationUserRepository()
     payload = UserRegisterRequest(
         email="athlete@example.com",
-        password="password",
+        password="Password1!",
         first_name="A",
         last_name="B",
     )
@@ -136,6 +139,14 @@ class MemoryTrainerRepository:
     def has_active_relationship(self, athlete_id):
         return athlete_id in self.active
 
+    def has_coach_relationship(self, coach_id, athlete_id):
+        return (
+            self.relationship["status"] == "active"
+            and self.relationship["trainer_id"] == coach_id
+            and self.relationship["athlete_id"] == athlete_id
+            and athlete_id in self.active
+        )
+
     def link_athlete_by_code(self, athlete_id, code):
         if code != "MIO-ABCD1234" or athlete_id in self.active:
             raise ValueError("invalid code or already linked")
@@ -186,6 +197,17 @@ class MemoryTrainerRepository:
             "first_name": "Sam",
             "last_name": "Coach",
             "role": "coach",
+        }
+
+    def get_profiles_by_ids(self, user_ids):
+        return {uid: self.get_profile(uid) for uid in dict.fromkeys(user_ids)}
+
+    def pending_unlink_relationship_ids(self, relationship_ids):
+        ids = set(relationship_ids)
+        return {
+            row["relationship_id"]
+            for row in self.unlink_requests.values()
+            if row["status"] == "pending" and row["relationship_id"] in ids
         }
 
     def get_relationship(self, relationship_id):
@@ -363,7 +385,9 @@ def test_unlink_requires_other_party_and_admin_override_is_immediate(monkeypatch
         "app.services.trainer_service.send_action_email",
         lambda *args: emails.append(args),
     )
-    asyncio.run(service.request_unlink(user(), "rel-1"))
+    unlink_res = asyncio.run(service.request_unlink(user(), "rel-1"))
+    assert isinstance(unlink_res, UnlinkRequestResponse)
+    assert unlink_res.unlink_pending is True
     assert service.repository.relationship["status"] == "active"
     request_token = action_token(emails[0][3])
     with pytest.raises(HTTPException):
@@ -449,3 +473,173 @@ def test_auth_preserves_each_supported_role_on_login_and_refresh():
         )
         assert login.user.role == expected_role
         assert refreshed.user.role == expected_role
+
+
+def test_list_athletes_batches_profiles_and_pending_unlinks(monkeypatch):
+    repo = MemoryTrainerRepository()
+    rel_1 = {**repo.relationship, "id": "rel-1", "athlete_id": "athlete-1"}
+    rel_2 = {**repo.relationship, "id": "rel-2", "athlete_id": "athlete-2"}
+    batch_profile_calls = []
+    batch_pending_calls = []
+    get_profile_calls = []
+
+    repo.list_relationships = lambda _uid, _role: [rel_1, rel_2]
+    repo.get_profile = lambda uid: get_profile_calls.append(uid)
+
+    def batch_profiles(ids):
+        batch_profile_calls.append(list(ids))
+        return {
+            "athlete-1": repo.profile,
+            "athlete-2": {
+                "id": "athlete-2",
+                "email": "athlete2@example.com",
+                "first_name": "Bea",
+                "last_name": "Lifter",
+                "role": "athlete",
+                "profile_image_url": "https://img.test/bea.png",
+            },
+        }
+
+    def batch_pending(ids):
+        batch_pending_calls.append(list(ids))
+        return {"rel-2"}
+
+    repo.get_profiles_by_ids = batch_profiles
+    repo.pending_unlink_relationship_ids = batch_pending
+    service = make_service(monkeypatch, repo=repo)
+
+    athletes = asyncio.run(service.list_athletes(user()))
+    assert get_profile_calls == []
+    assert batch_profile_calls == [["athlete-1", "athlete-2"]]
+    assert batch_pending_calls == [["rel-1", "rel-2"]]
+    assert len(athletes) == 2
+    assert athletes[0].relationship_id == "rel-1"
+    assert athletes[0].unlink_pending is False
+    assert athletes[1].relationship_id == "rel-2"
+    assert athletes[1].unlink_pending is True
+
+
+def test_get_athlete_detail_uses_has_coach_relationship(monkeypatch):
+    repo = MemoryTrainerRepository()
+    repo.active.add("athlete-1")
+    coach_rel_calls = []
+    repo.has_coach_relationship = lambda cid, aid: (
+        coach_rel_calls.append((cid, aid)) or (cid == "trainer-1" and aid == "athlete-1")
+    )
+    repo.list_relationships = lambda *_args: (_ for _ in ()).throw(
+        AssertionError("No debe listar todas las relaciones")
+    )
+
+    class FakeRoutineRepo:
+        def active_routine(self, _aid):
+            return None
+
+    service = TrainerService(
+        repo,
+        MemoryRecordRepository(),
+        MemoryAuthRepository(),
+        routine_repository=FakeRoutineRepo(),
+    )
+    detail = asyncio.run(service.get_athlete_detail(user(), "athlete-1"))
+    assert isinstance(detail, AthleteDetailResponse)
+    assert detail.athlete.id == "athlete-1"
+    assert detail.records == []
+    assert detail.routine is None
+    assert coach_rel_calls == [("trainer-1", "athlete-1")]
+
+
+def test_notify_unlink_complete_resilience(monkeypatch):
+    repo = MemoryTrainerRepository()
+    service = make_service(monkeypatch, repo=repo)
+    attempted = []
+
+    def fail_first_email(recipient, *_args):
+        attempted.append(recipient)
+        if len(attempted) == 1:
+            raise RuntimeError("Resend timeout")
+
+    monkeypatch.setattr("app.services.trainer_service.send_action_email", fail_first_email)
+    asyncio.run(service._notify_unlink_complete(repo.relationship))
+    assert attempted == ["coach@example.com", "athlete@example.com"]
+
+    repo.get_profiles_by_ids = lambda _ids: (_ for _ in ()).throw(RuntimeError("DB down"))
+    asyncio.run(service._notify_unlink_complete(repo.relationship))
+
+
+def test_admin_end_relationship_and_confirm_unlink_http_dependencies(monkeypatch):
+    import importlib
+
+    auth_repo_module = importlib.import_module("app.repositories.auth_repository")
+    repo = MemoryTrainerRepository()
+    service = make_service(monkeypatch, repo=repo)
+    raw_token = "t" * 40
+    repo.create_unlink_request(
+        {
+            "relationship_id": "rel-1",
+            "requested_by": "trainer-1",
+            "confirmer_id": "athlete-1",
+            "recipient_email": "athlete@example.com",
+            "token_hash": service._hash_token(raw_token),
+            "status": "pending",
+        }
+    )
+
+    client = TestClient(app)
+    app.dependency_overrides[get_trainer_service] = lambda: service
+    try:
+        for denied_role in ("coach", "athlete"):
+            app.dependency_overrides[get_current_user] = lambda r=denied_role: user(role=r)
+            res = client.post("/api/v1/trainers/admin/relationships/rel-1/end")
+            assert res.status_code == 403
+
+        app.dependency_overrides[get_current_user] = lambda: user(role="admin")
+        res_admin = client.post("/api/v1/trainers/admin/relationships/rel-1/end")
+        assert res_admin.status_code == 200
+        assert res_admin.json() == {"message": "Relación finalizada por administración."}
+
+        repo.relationship["status"] = "active"
+        athlete_unverified = user(
+            role="athlete", email="athlete@example.com", user_id="athlete-1", verified=False
+        )
+        app.dependency_overrides[get_current_user] = lambda: athlete_unverified
+
+        monkeypatch.setattr(
+            auth_repo_module,
+            "get_auth_repository",
+            lambda: SimpleNamespace(
+                get_user_by_id=lambda _uid: SimpleNamespace(
+                    user=SimpleNamespace(email="athlete@example.com", email_confirmed_at=None)
+                )
+            ),
+        )
+        res_unverified = client.post("/api/v1/trainers/unlink/confirm", json={"token": raw_token})
+        assert res_unverified.status_code == 403
+
+        monkeypatch.setattr(
+            auth_repo_module,
+            "get_auth_repository",
+            lambda: SimpleNamespace(
+                get_user_by_id=lambda _uid: (_ for _ in ()).throw(RuntimeError("Auth down"))
+            ),
+        )
+        res_503 = client.post("/api/v1/trainers/unlink/confirm", json={"token": raw_token})
+        assert res_503.status_code == 503
+
+        monkeypatch.setattr(
+            auth_repo_module,
+            "get_auth_repository",
+            lambda: SimpleNamespace(
+                get_user_by_id=lambda _uid: SimpleNamespace(
+                    user=SimpleNamespace(
+                        email="athlete@example.com",
+                        email_confirmed_at="2026-12-02T00:00:00Z",
+                    )
+                )
+            ),
+        )
+        res_ok = client.post("/api/v1/trainers/unlink/confirm", json={"token": raw_token})
+        assert res_ok.status_code == 200
+        assert res_ok.json() == {"message": "Relación finalizada."}
+    finally:
+        app.dependency_overrides.clear()
+

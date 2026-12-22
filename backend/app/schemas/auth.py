@@ -1,20 +1,39 @@
 from typing import Optional
 from pydantic import BaseModel, EmailStr, Field, field_validator
 from app.schemas.user import UserProfileResponse
+from app.utils.password_validation import validate_strong_password
 
 
 class UserRegisterRequest(BaseModel):
     email: EmailStr
-    password: str = Field(..., min_length=6, description="Contraseña de al menos 6 caracteres")
+    password: str = Field(
+        ...,
+        min_length=8,
+        max_length=128,
+        description="Contraseña segura (8-128 caracteres, mayúscula, minúscula, número y signo)",
+    )
     first_name: str = Field(..., min_length=1, max_length=100)
     last_name: str = Field(..., min_length=1, max_length=100)
+
+    @field_validator("password")
+    @classmethod
+    def check_password_strength(cls, value: str) -> str:
+        return validate_strong_password(value)
+
+    @field_validator("first_name", "last_name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        trimmed = value.strip()
+        if not trimmed:
+            raise ValueError("El campo no puede estar vacío.")
+        return trimmed
 
     model_config = {"extra": "forbid"}
 
 
 class UserLoginRequest(BaseModel):
     email: EmailStr
-    password: str
+    password: str = Field(..., min_length=1, max_length=128)
 
 
 class RefreshTokenRequest(BaseModel):
@@ -35,12 +54,22 @@ class ForgotPasswordRequest(BaseModel):
 
 class ResetPasswordRequest(BaseModel):
     token: str = Field(..., min_length=1, description="Token o código de verificación")
-    new_password: str = Field(..., min_length=8, description="Nueva contraseña (mínimo 8 caracteres)")
+    new_password: str = Field(
+        ...,
+        min_length=8,
+        max_length=128,
+        description="Nueva contraseña segura (8-128 caracteres, mayúscula, minúscula, número y signo)",
+    )
 
     @field_validator("token")
     @classmethod
     def clean_token(cls, v: str) -> str:
         return v.strip()
+
+    @field_validator("new_password")
+    @classmethod
+    def check_password_strength(cls, value: str) -> str:
+        return validate_strong_password(value)
 
 
 class MessageResponse(BaseModel):

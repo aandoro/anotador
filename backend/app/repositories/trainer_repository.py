@@ -228,6 +228,18 @@ class TrainerRepository:
         )
         return result.data[0] if result.data else None
 
+    def get_profiles_by_ids(self, user_ids: List[str]) -> Dict[str, Dict[str, Any]]:
+        if not user_ids:
+            return {}
+        unique_ids = list(dict.fromkeys(user_ids))
+        result = (
+            self.client.table("profiles")
+            .select("id,first_name,last_name,profile_image_url,role,email")
+            .in_("id", unique_ids)
+            .execute()
+        )
+        return {row["id"]: row for row in result.data or []}
+
     def create_unlink_request(self, row: Dict[str, Any]) -> Dict[str, Any]:
         (
             self.client.table("trainer_unlink_requests")
@@ -253,6 +265,20 @@ class TrainerRepository:
             .execute()
         )
         return bool(result.data)
+
+    def pending_unlink_relationship_ids(self, relationship_ids: List[str]) -> set[str]:
+        if not relationship_ids:
+            return set()
+        unique_ids = list(dict.fromkeys(relationship_ids))
+        result = (
+            self.client.table("trainer_unlink_requests")
+            .select("relationship_id")
+            .in_("relationship_id", unique_ids)
+            .eq("status", "pending")
+            .gt("expires_at", datetime.now(timezone.utc).isoformat())
+            .execute()
+        )
+        return {row["relationship_id"] for row in result.data or []}
 
     def cancel_unlink_request(self, token_hash: str) -> None:
         self.client.table("trainer_unlink_requests").update({"status": "cancelled"}).eq(

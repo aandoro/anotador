@@ -13,7 +13,7 @@ from app.schemas.auth import (
     MessageResponse,
 )
 from app.schemas.user import UserProfileResponse
-from app.utils.auth_profile import profile_fields_from_auth_metadata
+from app.utils.auth_profile import build_profile_data_from_auth
 
 logger = logging.getLogger(__name__)
 
@@ -154,15 +154,12 @@ class AuthService:
 
         profile = await asyncio.to_thread(self.user_repo.get_profile_by_id, user.id)
         if not profile:
-            meta = getattr(user, "user_metadata", {}) or {}
-            metadata_fields = profile_fields_from_auth_metadata(meta)
-            fallback_profile = {
-                "id": user.id,
-                "email": getattr(user, "email", payload.email),
-                **metadata_fields,
-                "first_name": metadata_fields["first_name"] or "Usuario",
-                "role": "athlete",
-            }
+            meta = getattr(user, "user_metadata", None)
+            fallback_profile = build_profile_data_from_auth(
+                user_id=user.id,
+                email=getattr(user, "email", None) or payload.email,
+                metadata=meta,
+            )
             profile = await asyncio.to_thread(self.user_repo.upsert_profile, fallback_profile)
         return TokenResponse(
             access_token=session.access_token,
@@ -197,15 +194,12 @@ class AuthService:
 
         profile = await asyncio.to_thread(self.user_repo.get_profile_by_id, user.id)
         if not profile:
-            meta = getattr(user, "user_metadata", {}) or {}
-            metadata_fields = profile_fields_from_auth_metadata(meta)
-            fallback_profile = {
-                "id": user.id,
-                "email": getattr(user, "email", ""),
-                **metadata_fields,
-                "first_name": metadata_fields["first_name"] or "Usuario",
-                "role": "athlete",
-            }
+            meta = getattr(user, "user_metadata", None)
+            fallback_profile = build_profile_data_from_auth(
+                user_id=user.id,
+                email=getattr(user, "email", None) or "",
+                metadata=meta,
+            )
             profile = await asyncio.to_thread(self.user_repo.upsert_profile, fallback_profile)
         return TokenResponse(
             access_token=session.access_token,

@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../../../core/constants/app_colors.dart';
 import '../providers/auth_provider.dart';
+import '../utils/password_validator.dart';
 
 class CompleteInviteScreen extends StatefulWidget {
   final VoidCallback onCompleted;
@@ -114,11 +115,11 @@ class _CompleteInviteScreenState extends State<CompleteInviteScreen> {
                         controller: _passwordController,
                         obscureText: true,
                         decoration: const InputDecoration(
-                          labelText: 'Contraseña (mínimo 8 caracteres)',
+                          labelText: 'Contraseña',
+                          helperText: passwordPolicyHint,
+                          helperMaxLines: 2,
                         ),
-                        validator: (value) => value == null || value.length < 8
-                            ? 'La contraseña debe tener al menos 8 caracteres'
-                            : null,
+                        validator: validateStrongPassword,
                       ),
                       const SizedBox(height: 12),
                       TextFormField(

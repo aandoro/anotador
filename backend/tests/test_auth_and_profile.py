@@ -193,7 +193,7 @@ def test_forgot_password_uses_supabase_email_delivery(monkeypatch):
 def test_update_password_endpoint_requires_authentication_and_uses_current_user():
     unauthenticated = client.put(
         "/api/v1/users/me/password",
-        json={"password": "a-secure-password"},
+        json={"password": "SecurePass1!"},
     )
     assert unauthenticated.status_code in (401, 403)
 
@@ -208,10 +208,10 @@ def test_update_password_endpoint_requires_authentication_and_uses_current_user(
     try:
         response = client.put(
             "/api/v1/users/me/password",
-            json={"password": "a-secure-password"},
+            json={"password": "SecurePass1!"},
         )
         assert response.status_code == 200
-        assert calls == [(MOCK_USER.id, "a-secure-password")]
+        assert calls == [(MOCK_USER.id, "SecurePass1!")]
     finally:
         app.dependency_overrides.clear()
 
