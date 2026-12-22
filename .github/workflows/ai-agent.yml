@@ -228,10 +228,29 @@ jobs:
           ISSUE_BODY=$(cat /tmp/issue_body.md)
           rm -f /tmp/issue_body.md
 
-          # Modo compacto solo en CI (Free Tier): desactiva subagentes sin tocar el repo
+          # Modo compacto + pacing solo en CI (Free Tier): sin tocar config local del repo
           mkdir -p "$HOME/.gemini"
           cat <<'JSON' > "$HOME/.gemini/settings.json"
           {
+            "hooksConfig": {
+              "enabled": true
+            },
+            "hooks": {
+              "BeforeModel": [
+                {
+                  "matcher": "*",
+                  "hooks": [
+                    {
+                      "name": "ci-free-tier-pacer",
+                      "type": "command",
+                      "command": "python3 .agents/scripts/hooks/pace_free_tier.py --interval 13 --state-file /tmp/gemini_last_req_ts",
+                      "timeout": 25000,
+                      "description": "Espacia llamadas al modelo (>=13s) para respetar 5 RPM y 250k TPM en Free Tier."
+                    }
+                  ]
+                }
+              ]
+            },
             "experimental": {
               "enableAgents": false
             },
@@ -246,9 +265,9 @@ jobs:
           }
           JSON
 
-          PROMPT="Sos el desarrollador de ForgiaLab operando en MODO AUTÓNOMO COMPACTO (CI / Free Tier).
-          La etiqueta ai-ready ya constituye el OK explícito del usuario para implementar.
-          Tenés presupuesto acotado de requests/TPM: trabajá en una sola sesión directa y mínima.
+          PROMPT="Sos el desarrollador de ForgiaLab en MODO AUTÓNOMO COMPACTO (CI / Free Tier).
+          La etiqueta ai-ready ya es el OK explícito del usuario para implementar.
+          Presupuesto muy acotado de requests/TPM: resolvé en el menor número de turnos posible (~6-10).
 
           Issue #${ISSUE_NUM}: ${ISSUE_TITLE}
           Ámbito detectado (SCOPE): ${ISSUE_SCOPE}
@@ -257,14 +276,15 @@ jobs:
           ${ISSUE_BODY}
 
           Reglas obligatorias:
-          1. Seguí AGENTS.md (cargado desde .gemini/settings.json) y la sección de Modo Compacto de .agents/skills/issue-workflow/SKILL.md.
-          2. NO invoques subagentes (no uses invoke_agent ni analista/codebase_investigator/generalist). Resolvé todo directamente leyendo SOLO los archivos referenciados o estrictamente necesarios.
-          3. Ejecutá estas 3 fases en el mismo hilo:
-             - Fase 1 (Análisis): evaluá completitud de la issue. Si falta información crítica no inferible, NO modifiques ningún archivo del repo, escribí el motivo y preguntas concretas en /tmp/agent_blocked.md y finalizá.
-             - Fase 2 (Implementación): activá/seguí solo la skill correspondiente a SCOPE (${ISSUE_SCOPE}: frontend-flutter-provider, backend-fastapi-layers, supabase-migrations) e implementá cambios mínimos + tests deterministas.
-             - Fase 3 (Auto-revisión): corré únicamente tests/lint del módulo afectado, auto-auditá tu diff con el checklist de .agents/skills/code-review-qa/SKILL.md y corregí cualquier error o hallazgo crítico.
-          4. Cuando termines con éxito, escribí un resumen técnico breve del PR en /tmp/pr_summary.md (cambios, checklist de criterios y resultado de tests).
-          5. NO hagas push, NO cambies de rama y NO dejes logs ni archivos temporales dentro del repositorio."
+          1. AGENTS.md ya está cargado en memoria: NO vuelvas a leer AGENTS.md, issue-workflow/SKILL.md ni code-review-qa/SKILL.md (el paso determinista de CI ya ejecuta check_diff.py + tests/analyze).
+          2. NO invoques subagentes. Trabajá directo en esta sesión.
+          3. Leé SOLO la skill de dominio correspondiente a SCOPE (${ISSUE_SCOPE}: frontend -> .agents/skills/frontend-flutter-provider/SKILL.md; backend -> .agents/skills/backend-fastapi-layers/SKILL.md, y supabase-migrations/SKILL.md solo si hay SQL).
+          4. Agrupá lecturas de los archivos referenciados en la issue usando read_many_files (o rangos acotados) para minimizar turnos.
+          5. Si falta información crítica no inferible, NO modifiques archivos del repo: escribí el motivo y preguntas concretas en /tmp/agent_blocked.md y finalizá.
+          6. Implementá cambios mínimos + tests deterministas del módulo afectado.
+          7. Corré únicamente lint/tests del módulo afectado y corregí errores.
+          8. Escribí un resumen breve del PR en /tmp/pr_summary.md (cambios, checklist de criterios y resultado de tests).
+          9. NO hagas push, NO cambies de rama y NO dejes logs ni temporales dentro del repositorio."
 
           MODELS=$(curl -s "https://generativelanguage.googleapis.com/v1beta/models?key=${GEMINI_API_KEY}" \
             | python3 -c "
@@ -290,9 +310,9 @@ jobs:
             echo "Probando modelo: $MODEL"
             git reset --hard HEAD
             git clean -fd
-            rm -f /tmp/pr_summary.md /tmp/agent_blocked.md
+            rm -f /tmp/pr_summary.md /tmp/agent_blocked.md /tmp/gemini_last_req_ts
 
-            if timeout 300s gemini -m "$MODEL" -p "$PROMPT" --yolo 2>&1 | tee /tmp/agent_log.txt; then
+            if timeout 360s gemini -m "$MODEL" -p "$PROMPT" --yolo 2>&1 | tee /tmp/agent_log.txt; then
               SUCCESS=true
               break
             fi
@@ -306,8 +326,11 @@ jobs:
             if grep -qiE "ModelNotFoundError|no longer available|limit: 0|exhausted your daily quota|per day limit exceeded" /tmp/agent_log.txt; then
               echo "Fallo definitivo en $MODEL (404 / limit 0 / cuota diaria); pasando al siguiente en 2s..."
               sleep 2
+            elif grep -qiE "status: 503|\"code\": 503|Service Unavailable|high demand" /tmp/agent_log.txt && ! grep -qiE "per minute|input_token_count" /tmp/agent_log.txt; then
+              echo "Saturación 503 en $MODEL sin 429 por minuto; pasando al siguiente en 5s..."
+              sleep 5
             else
-              echo "Fallo transitorio en $MODEL (TPM / 503 / timeout); esperando 65s antes del siguiente..."
+              echo "Fallo transitorio en $MODEL (429 RPM/TPM / timeout); esperando 65s antes del siguiente..."
               sleep 65
             fi
           done

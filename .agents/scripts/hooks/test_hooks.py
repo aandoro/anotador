@@ -219,3 +219,41 @@ def test_check_diff_loop_protection(tmp_path: Path):
         {"cwd": str(repo), "stop_hook_active": True},
     )
     assert gc_result["decision"] == "allow"
+
+
+def test_pace_free_tier_spacing(tmp_path: Path):
+    import time
+
+    pacer_script = HOOKS_DIR / "pace_free_tier.py"
+    state_file = tmp_path / "gemini_last_req_ts"
+    cmd = [
+        sys.executable,
+        str(pacer_script),
+        "--interval",
+        "0.25",
+        "--state-file",
+        str(state_file),
+    ]
+
+    # 1st call returns immediately (no prior timestamp)
+    t0 = time.monotonic()
+    p1 = subprocess.run(cmd, input="{}", capture_output=True, text=True, timeout=5, check=True)
+    d1 = time.monotonic() - t0
+    assert json.loads(p1.stdout) == {}
+    assert d1 < 0.15
+
+    # 2nd immediate call sleeps to honor interval
+    t1 = time.monotonic()
+    p2 = subprocess.run(cmd, input="{}", capture_output=True, text=True, timeout=5, check=True)
+    d2 = time.monotonic() - t1
+    assert json.loads(p2.stdout) == {}
+    assert d2 >= 0.18
+
+    # 3rd call after sleeping past interval returns immediately
+    time.sleep(0.26)
+    t2 = time.monotonic()
+    p3 = subprocess.run(cmd, input="{}", capture_output=True, text=True, timeout=5, check=True)
+    d3 = time.monotonic() - t2
+    assert json.loads(p3.stdout) == {}
+    assert d3 < 0.15
+
