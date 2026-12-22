@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/utils/browser_url_cleaner.dart';
 import '../providers/auth_provider.dart';
 import '../utils/password_validator.dart';
 import 'login_screen.dart';
@@ -64,6 +65,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
       );
       // Regresar hasta la pantalla de inicio de sesión
       if (widget.sessionRecovery) {
+        BrowserUrlCleaner.scrubCurrentUrl(removeFlowParams: true);
         await authProvider.logout();
         if (!mounted) return;
         Navigator.of(context).pushAndRemoveUntil(

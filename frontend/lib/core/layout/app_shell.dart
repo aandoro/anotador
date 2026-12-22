@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../../features/auth/presentation/providers/auth_provider.dart';
 import '../../core/constants/api_endpoints.dart';
 import '../../core/network/api_client.dart';
+import '../../core/utils/browser_url_cleaner.dart';
 import '../../features/dashboard/presentation/screens/dashboard_screen.dart';
 import '../../features/profile/presentation/screens/profile_screen.dart';
 import '../../features/records/presentation/screens/records_screen.dart';
@@ -10,7 +11,9 @@ import '../../features/records/presentation/screens/routine_screen.dart';
 import '../../features/trainer/presentation/screens/trainer_athletes_screen.dart';
 
 class AppShell extends StatefulWidget {
-  const AppShell({super.key});
+  final Uri? initialUri;
+
+  const AppShell({super.key, this.initialUri});
 
   @override
   State<AppShell> createState() => _AppShellState();
@@ -28,11 +31,15 @@ class _AppShellState extends State<AppShell> {
 
   Future<void> _handleEmailAction() async {
     if (_handledEmailAction) return;
-    final uri = Uri.base;
+    final uri = widget.initialUri ?? Uri.base;
     final token = uri.queryParameters['relationship_token'];
     final flow = uri.queryParameters['relationship_flow'];
-    if (flow != 'unlink' || token == null) return;
+    if (flow != 'unlink' || token == null || token.isEmpty) return;
     _handledEmailAction = true;
+    BrowserUrlCleaner.scrubCurrentUrl(
+      currentUri: uri,
+      removeUnlinkParams: true,
+    );
     try {
       await context.read<ApiClient>().post(
         ApiEndpoints.trainerConfirmUnlink,

@@ -13,7 +13,14 @@ class AuthProvider extends ChangeNotifier {
   String? _errorMessage;
   bool _isActionLoading = false;
 
-  AuthProvider({required AuthRepository repository}) : _repository = repository;
+  /// Se invoca cuando la sesión se cierra o va a iniciarse otra, para que otros
+  /// providers descarten datos del usuario anterior.
+  final VoidCallback? onSessionCleared;
+
+  AuthProvider({
+    required AuthRepository repository,
+    this.onSessionCleared,
+  }) : _repository = repository;
 
   AuthStatus get status => _status;
   UserModel? get currentUser => _currentUser;
@@ -31,8 +38,14 @@ class AuthProvider extends ChangeNotifier {
           ? null
           : await _repository.completeEmailCallback(authCallbackUri);
       _currentUser ??= await _repository.restoreSession();
-      _status = _currentUser != null ? AuthStatus.authenticated : AuthStatus.unauthenticated;
+      if (_currentUser != null) {
+        _status = AuthStatus.authenticated;
+      } else {
+        onSessionCleared?.call();
+        _status = AuthStatus.unauthenticated;
+      }
     } catch (e) {
+      onSessionCleared?.call();
       _errorMessage = e.toString();
       _status = AuthStatus.unauthenticated;
     } finally {
@@ -41,6 +54,7 @@ class AuthProvider extends ChangeNotifier {
   }
 
   Future<bool> login(String email, String password) async {
+    onSessionCleared?.call();
     _isActionLoading = true;
     _errorMessage = null;
     notifyListeners();
@@ -83,6 +97,7 @@ class AuthProvider extends ChangeNotifier {
     required String firstName,
     required String lastName,
   }) async {
+    onSessionCleared?.call();
     _isActionLoading = true;
     _errorMessage = null;
     notifyListeners();
@@ -161,8 +176,18 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  void handleSessionExpired() {
+    onSessionCleared?.call();
+    if (_status == AuthStatus.authenticated || _currentUser != null) {
+      _currentUser = null;
+      _status = AuthStatus.unauthenticated;
+      notifyListeners();
+    }
+  }
+
   Future<void> logout() async {
     await _repository.logout();
+    onSessionCleared?.call();
     _currentUser = null;
     _status = AuthStatus.unauthenticated;
     notifyListeners();

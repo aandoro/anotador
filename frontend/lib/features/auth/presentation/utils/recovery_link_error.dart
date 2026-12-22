@@ -1,7 +1,7 @@
+import '../../../../core/utils/url_sanitizer.dart';
+
 String? recoveryLinkErrorMessage(Uri uri) {
-  final fragment = uri.fragment.isEmpty
-      ? <String, String>{}
-      : Uri.splitQueryString(uri.fragment);
+  final fragment = tryParseUrlFragment(uri.fragment);
   final errorCode =
       uri.queryParameters['error_code'] ?? fragment['error_code'];
 

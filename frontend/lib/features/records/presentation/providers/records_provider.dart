@@ -15,6 +15,7 @@ class RecordsProvider extends ChangeNotifier {
   bool _isActionLoading = false;
   bool _isSearchingExercises = false;
   String? _errorMessage;
+  int _sessionGeneration = 0;
 
   RecordsProvider({
     required this.exerciseDataSource,
@@ -39,10 +40,24 @@ class RecordsProvider extends ChangeNotifier {
   bool get isSearchingExercises => _isSearchingExercises;
   String? get errorMessage => _errorMessage;
 
+  /// Limpia todos los datos en memoria (p. ej. al cerrar sesión) para que no
+  /// queden récords del usuario anterior visibles para la siguiente cuenta.
+  void clear() {
+    _sessionGeneration++;
+    _records = [];
+    _progressionGroups = [];
+    _isLoading = false;
+    _isActionLoading = false;
+    _isSearchingExercises = false;
+    _errorMessage = null;
+    notifyListeners();
+  }
+
   /// Carga los récords personales y el resumen de progresión desde el backend
   Future<void> loadRecords() async {
     if (recordDataSource == null) return;
 
+    final generation = _sessionGeneration;
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
@@ -52,13 +67,17 @@ class RecordsProvider extends ChangeNotifier {
         recordDataSource!.fetchUserRecords(),
         recordDataSource!.fetchProgressionSummary(),
       ]);
+      if (generation != _sessionGeneration) return;
       _records = results[0] as List<PersonalRecord>;
       _progressionGroups = results[1] as List<ProgressionGroup>;
     } catch (e) {
+      if (generation != _sessionGeneration) return;
       _errorMessage = e.toString();
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      if (generation == _sessionGeneration) {
+        _isLoading = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -66,10 +85,14 @@ class RecordsProvider extends ChangeNotifier {
   Future<void> loadProgression() async {
     if (recordDataSource == null) return;
 
+    final generation = _sessionGeneration;
     try {
-      _progressionGroups = await recordDataSource!.fetchProgressionSummary();
+      final groups = await recordDataSource!.fetchProgressionSummary();
+      if (generation != _sessionGeneration) return;
+      _progressionGroups = groups;
       notifyListeners();
     } catch (e) {
+      if (generation != _sessionGeneration) return;
       _errorMessage = e.toString();
       notifyListeners();
     }
@@ -77,6 +100,7 @@ class RecordsProvider extends ChangeNotifier {
 
   /// Guarda un nuevo récord personal en el backend y refresca las progresiones
   Future<bool> addRecord(PersonalRecord record) async {
+    final generation = _sessionGeneration;
     _isActionLoading = true;
     _errorMessage = null;
     notifyListeners();
@@ -91,11 +115,15 @@ class RecordsProvider extends ChangeNotifier {
 
     try {
       final savedRecord = await recordDataSource!.createRecord(record);
+      if (generation != _sessionGeneration) return false;
       _records.insert(0, savedRecord);
 
       try {
-        _progressionGroups = await recordDataSource!.fetchProgressionSummary();
+        final groups = await recordDataSource!.fetchProgressionSummary();
+        if (generation != _sessionGeneration) return false;
+        _progressionGroups = groups;
       } catch (_) {
+        if (generation != _sessionGeneration) return false;
         _recalculateLocalProgression();
       }
 
@@ -103,6 +131,7 @@ class RecordsProvider extends ChangeNotifier {
       notifyListeners();
       return true;
     } catch (e) {
+      if (generation != _sessionGeneration) return false;
       _errorMessage = e.toString();
       _isActionLoading = false;
       notifyListeners();
@@ -112,6 +141,7 @@ class RecordsProvider extends ChangeNotifier {
 
   /// Actualiza un récord personal existente y sincroniza las progresiones
   Future<bool> updateRecord(PersonalRecord record) async {
+    final generation = _sessionGeneration;
     _isActionLoading = true;
     _errorMessage = null;
     notifyListeners();
@@ -132,6 +162,7 @@ class RecordsProvider extends ChangeNotifier {
 
     try {
       final updated = await recordDataSource!.updateRecord(record);
+      if (generation != _sessionGeneration) return false;
       final index = _records.indexWhere((r) => r.id == updated.id);
       if (index != -1) {
         _records[index] = updated;
@@ -140,8 +171,11 @@ class RecordsProvider extends ChangeNotifier {
       }
 
       try {
-        _progressionGroups = await recordDataSource!.fetchProgressionSummary();
+        final groups = await recordDataSource!.fetchProgressionSummary();
+        if (generation != _sessionGeneration) return false;
+        _progressionGroups = groups;
       } catch (_) {
+        if (generation != _sessionGeneration) return false;
         _recalculateLocalProgression();
       }
 
@@ -149,6 +183,7 @@ class RecordsProvider extends ChangeNotifier {
       notifyListeners();
       return true;
     } catch (e) {
+      if (generation != _sessionGeneration) return false;
       _errorMessage = e.toString();
       _isActionLoading = false;
       notifyListeners();
@@ -158,6 +193,7 @@ class RecordsProvider extends ChangeNotifier {
 
   /// Elimina un récord personal por su ID y recalcula las progresiones
   Future<bool> deleteRecord(String recordId) async {
+    final generation = _sessionGeneration;
     _isActionLoading = true;
     _errorMessage = null;
     notifyListeners();
@@ -172,11 +208,15 @@ class RecordsProvider extends ChangeNotifier {
 
     try {
       await recordDataSource!.deleteRecord(recordId);
+      if (generation != _sessionGeneration) return false;
       _records.removeWhere((r) => r.id == recordId);
 
       try {
-        _progressionGroups = await recordDataSource!.fetchProgressionSummary();
+        final groups = await recordDataSource!.fetchProgressionSummary();
+        if (generation != _sessionGeneration) return false;
+        _progressionGroups = groups;
       } catch (_) {
+        if (generation != _sessionGeneration) return false;
         _recalculateLocalProgression();
       }
 
@@ -184,6 +224,7 @@ class RecordsProvider extends ChangeNotifier {
       notifyListeners();
       return true;
     } catch (e) {
+      if (generation != _sessionGeneration) return false;
       _errorMessage = e.toString();
       _isActionLoading = false;
       notifyListeners();
@@ -240,16 +281,19 @@ class RecordsProvider extends ChangeNotifier {
     final clean = query.trim();
     if (clean.length < 3) return [];
 
+    final generation = _sessionGeneration;
     _isSearchingExercises = true;
     _errorMessage = null;
     notifyListeners();
 
     try {
       final results = await exerciseDataSource.searchExercises(clean);
+      if (generation != _sessionGeneration) return [];
       _isSearchingExercises = false;
       notifyListeners();
       return results;
     } catch (e) {
+      if (generation != _sessionGeneration) return [];
       _errorMessage = e.toString();
       _isSearchingExercises = false;
       notifyListeners();
