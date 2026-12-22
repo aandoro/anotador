@@ -75,9 +75,6 @@ class Settings(BaseSettings):
     FRONTEND_AUTH_CALLBACK_URL: str = ""
     FRONTEND_RESET_PASSWORD_URL: str = ""
 
-    # Mock Auth for local development when Supabase is paused or unavailable
-    USE_MOCK_AUTH: bool = False
-
     model_config = SettingsConfigDict(
         env_file=(".env", "../.env"),
         env_file_encoding="utf-8",

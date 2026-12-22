@@ -1337,12 +1337,9 @@ def test_coach_update_active_preserves_lineage_and_completed_at():
     assert saved_new["completed_at"] is None
 
 
-def test_routine_parsing_edge_cases_and_pr_repository_replace_by_lineage(monkeypatch):
-    from app.core.config import settings
-    from app.repositories.personal_record_repository import (
-        MOCK_PERSONAL_RECORDS,
-        PersonalRecordRepository,
-    )
+def test_routine_parsing_edge_cases_and_pr_repository_replace_by_lineage():
+    from types import SimpleNamespace
+    from app.repositories.personal_record_repository import PersonalRecordRepository
     from app.utils.routine_parsing import (
         format_pr_notes,
         parse_athlete_repetitions,
@@ -1370,37 +1367,79 @@ def test_routine_parsing_edge_cases_and_pr_repository_replace_by_lineage(monkeyp
     note = format_pr_notes({"week_number": 1, "day_number": 1, "day": "LUNES - PUSH"}, 8.5)
     assert note == "Rutina · Semana 1 · Día 1 (LUNES - PUSH) · RPE 8.5"
 
-    # Test PersonalRecordRepository.replace_by_routine_lineage in mock mode
-    monkeypatch.setattr(settings, "USE_MOCK_AUTH", True)
-    repo = PersonalRecordRepository()
-    snapshot = list(MOCK_PERSONAL_RECORDS)
-    try:
-        MOCK_PERSONAL_RECORDS.clear()
-        created = repo.replace_by_routine_lineage(
-            "athlete-1",
-            "lin-1",
-            [
-                {
-                    "user_id": "athlete-1",
-                    "exercise_name": "Sentadilla",
-                    "routine_exercise_lineage_id": "lin-1",
-                    "weight_kg": 100.0,
-                    "reps": 5,
-                    "record_date": date(2026, 12, 4),
-                }
-            ],
-        )
-        assert len(created) == 1
-        assert len(MOCK_PERSONAL_RECORDS) == 1
-        cleared = repo.replace_by_routine_lineage("athlete-1", "lin-1", [])
-        assert cleared == []
-        assert MOCK_PERSONAL_RECORDS == []
-    finally:
-        MOCK_PERSONAL_RECORDS[:] = snapshot
+    # Test PersonalRecordRepository.replace_by_routine_lineage with FakeClient (delete + insert)
+    class FakeQuery:
+        def __init__(self, log):
+            self._log = log
+            self._op = None
+            self._filters = []
+            self._payload = None
 
-    # Test PersonalRecordRepository.replace_by_routine_lineage in production mode raises DB errors instead of silent fallback
-    monkeypatch.setattr(settings, "USE_MOCK_AUTH", False)
+        def delete(self):
+            self._op = "delete"
+            return self
 
+        def insert(self, payload):
+            self._op = "insert"
+            self._payload = payload
+            return self
+
+        def eq(self, col, val):
+            self._filters.append((col, val))
+            return self
+
+        def execute(self):
+            self._log.append((self._op, list(self._filters), self._payload))
+            if self._op == "insert":
+                return SimpleNamespace(
+                    data=[
+                        {"id": f"pr-{idx}", **row}
+                        for idx, row in enumerate(self._payload, start=1)
+                    ]
+                )
+            return SimpleNamespace(data=[])
+
+    class FakeClient:
+        def __init__(self):
+            self.calls = []
+
+        def table(self, name):
+            assert name == "personal_records"
+            return FakeQuery(self.calls)
+
+    fake_client = FakeClient()
+    repo = PersonalRecordRepository(admin_client=fake_client)
+    created = repo.replace_by_routine_lineage(
+        "athlete-1",
+        "lin-1",
+        [
+            {
+                "user_id": "athlete-1",
+                "exercise_name": "Sentadilla",
+                "routine_exercise_lineage_id": "lin-1",
+                "weight_kg": 100.0,
+                "reps": 5,
+                "record_date": date(2026, 12, 4),
+            }
+        ],
+    )
+    assert len(created) == 1
+    assert created[0].id == "pr-1"
+    assert len(fake_client.calls) == 2
+    assert fake_client.calls[0] == (
+        "delete",
+        [("user_id", "athlete-1"), ("routine_exercise_lineage_id", "lin-1")],
+        None,
+    )
+    assert fake_client.calls[1][0] == "insert"
+    assert fake_client.calls[1][2][0]["record_date"] == "2026-12-04"
+
+    cleared = repo.replace_by_routine_lineage("athlete-1", "lin-1", [])
+    assert cleared == []
+    assert len(fake_client.calls) == 3
+    assert fake_client.calls[2][0] == "delete"
+
+    # Test PersonalRecordRepository.replace_by_routine_lineage raises DB errors instead of silent fallback
     class FailingClient:
         def table(self, _name):
             raise RuntimeError("DB down")

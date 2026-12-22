@@ -94,7 +94,8 @@ class AuthProvider extends ChangeNotifier {
         firstName: firstName.trim(),
         lastName: lastName.trim(),
       );
-      if (result.status == RegistrationStatus.authenticated) {
+      if (result.status == RegistrationStatus.authenticated &&
+          result.user != null) {
         _currentUser = result.user;
         _status = AuthStatus.authenticated;
       } else {

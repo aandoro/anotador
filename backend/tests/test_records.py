@@ -1,6 +1,7 @@
 from fastapi.testclient import TestClient
-from datetime import date
+from datetime import date, datetime
 import asyncio
+import uuid
 import pytest
 from fastapi import HTTPException
 from app.main import app
@@ -8,9 +9,64 @@ from app.core.security import get_current_user
 from app.schemas.user import UserProfileResponse
 from app.models.personal_record import PersonalRecordModel
 from app.schemas.personal_record import PersonalRecordCreateRequest
-from app.services.personal_record_service import PersonalRecordService
+from app.services.personal_record_service import (
+    PersonalRecordService,
+    get_personal_record_service,
+)
 
 client = TestClient(app)
+
+
+class InMemoryPersonalRecordRepository:
+    def __init__(self):
+        self._records: list[dict] = []
+
+    def list_by_user_id(self, user_id: str) -> list[PersonalRecordModel]:
+        rows = [
+            PersonalRecordModel(**r)
+            for r in self._records
+            if r.get("user_id") == user_id
+        ]
+        rows.sort(key=lambda x: x.record_date, reverse=True)
+        return rows
+
+    def create(self, record_data: dict) -> PersonalRecordModel:
+        data = dict(record_data)
+        data.setdefault("id", f"pr-{uuid.uuid4().hex[:8]}")
+        data.setdefault("created_at", datetime.now())
+        model = PersonalRecordModel(**data)
+        self._records.append(model.model_dump())
+        return model
+
+    def get_by_id(self, record_id: str):
+        for r in self._records:
+            if r.get("id") == record_id:
+                return PersonalRecordModel(**r)
+        return None
+
+    def update(self, record_id: str, user_id: str, update_data: dict):
+        for i, r in enumerate(self._records):
+            if r.get("id") == record_id and r.get("user_id") == user_id:
+                merged = dict(r)
+                for k, v in update_data.items():
+                    if v is not None:
+                        merged[k] = v
+                updated = PersonalRecordModel(**merged)
+                self._records[i] = updated.model_dump()
+                return updated
+        return None
+
+    def delete(self, record_id: str, user_id: str) -> bool:
+        for i, r in enumerate(self._records):
+            if r.get("id") == record_id and r.get("user_id") == user_id:
+                self._records.pop(i)
+                return True
+        return False
+
+
+def _override_records_service(repo: InMemoryPersonalRecordRepository):
+    service = PersonalRecordService(record_repo=repo)
+    app.dependency_overrides[get_personal_record_service] = lambda: service
 
 
 def test_pr_can_link_only_to_matching_active_routine_exercise():
@@ -44,6 +100,7 @@ def test_pr_can_link_only_to_matching_active_routine_exercise():
     with pytest.raises(HTTPException) as exc:
         asyncio.run(service.create_record("athlete-1", invalid))
     assert exc.value.status_code == 422
+
 
 USER_A = UserProfileResponse(
     id="user-a-1111",
@@ -86,6 +143,7 @@ def test_create_record_unauthorized():
 def test_coach_cannot_access_personal_records_endpoints():
     coach = USER_A.model_copy(update={"role": "coach"})
     app.dependency_overrides[get_current_user] = lambda: coach
+    _override_records_service(InMemoryPersonalRecordRepository())
     try:
         responses = [
             client.get("/api/v1/records"),
@@ -105,8 +163,8 @@ def test_coach_cannot_access_personal_records_endpoints():
 def test_create_and_get_records_authenticated():
     """Verifica creación y consulta de PRs para un usuario autenticado."""
     app.dependency_overrides[get_current_user] = lambda: USER_A
+    _override_records_service(InMemoryPersonalRecordRepository())
     try:
-        # Crear PR
         payload = {
             "exercise_name": "Sentadilla Trasera",
             "exercise_id": "ex-001",
@@ -124,7 +182,6 @@ def test_create_and_get_records_authenticated():
         assert created_data["user_id"] == USER_A.id
         assert "id" in created_data
 
-        # Consultar PRs del usuario
         get_res = client.get("/api/v1/records")
         assert get_res.status_code == 200
         records = get_res.json()
@@ -137,6 +194,7 @@ def test_create_and_get_records_authenticated():
 def test_create_record_validation_invalid_weight():
     """Verifica que peso <= 0 retorne error de validación (422)."""
     app.dependency_overrides[get_current_user] = lambda: USER_A
+    _override_records_service(InMemoryPersonalRecordRepository())
     try:
         res = client.post(
             "/api/v1/records",
@@ -149,7 +207,8 @@ def test_create_record_validation_invalid_weight():
 
 def test_records_isolation_between_users():
     """Verifica que un usuario no pueda ver los PRs creados por otro usuario."""
-    # Usuario A crea su récord
+    repo = InMemoryPersonalRecordRepository()
+    _override_records_service(repo)
     app.dependency_overrides[get_current_user] = lambda: USER_A
     try:
         res_a = client.post(
@@ -158,16 +217,11 @@ def test_records_isolation_between_users():
         )
         assert res_a.status_code == 201
         pr_id_a = res_a.json()["id"]
-    finally:
-        app.dependency_overrides.clear()
 
-    # Usuario B consulta sus propios récords
-    app.dependency_overrides[get_current_user] = lambda: USER_B
-    try:
+        app.dependency_overrides[get_current_user] = lambda: USER_B
         res_b = client.get("/api/v1/records")
         assert res_b.status_code == 200
         records_b = res_b.json()
-        # El récord del Usuario A no debe aparecer en la lista del Usuario B
         assert not any(r["id"] == pr_id_a for r in records_b)
     finally:
         app.dependency_overrides.clear()
@@ -192,8 +246,8 @@ def test_get_records_progression_authenticated_and_delta():
         updated_at=None,
     )
     app.dependency_overrides[get_current_user] = lambda: USER_PROG
+    _override_records_service(InMemoryPersonalRecordRepository())
     try:
-        # Carga 1: Press de Banca 5 reps - 80 kg
         res1 = client.post(
             "/api/v1/records",
             json={
@@ -205,7 +259,6 @@ def test_get_records_progression_authenticated_and_delta():
         )
         assert res1.status_code == 201
 
-        # Carga 2: Press de Banca 5 reps - 85 kg (subió peso)
         res2 = client.post(
             "/api/v1/records",
             json={
@@ -217,7 +270,6 @@ def test_get_records_progression_authenticated_and_delta():
         )
         assert res2.status_code == 201
 
-        # Carga 3: Press de Banca 1 rep - 100 kg (distintas reps)
         res3 = client.post(
             "/api/v1/records",
             json={
@@ -229,7 +281,6 @@ def test_get_records_progression_authenticated_and_delta():
         )
         assert res3.status_code == 201
 
-        # Carga 4: Sentadilla 3 reps - 120 kg (otro ejercicio)
         res4 = client.post(
             "/api/v1/records",
             json={
@@ -241,14 +292,12 @@ def test_get_records_progression_authenticated_and_delta():
         )
         assert res4.status_code == 201
 
-        # Consultar endpoint de progresión
         prog_res = client.get("/api/v1/records/progression")
         assert prog_res.status_code == 200
         groups = prog_res.json()
         assert isinstance(groups, list)
         assert len(groups) == 3
 
-        # Buscar el grupo de Press de Banca 5 reps
         bench_5 = next(
             g for g in groups if g["exercise_name"] == "Press de Banca" and g["reps"] == 5
         )
@@ -259,7 +308,6 @@ def test_get_records_progression_authenticated_and_delta():
         assert bench_5["history"][0]["weight_kg"] == 80.0
         assert bench_5["history"][1]["weight_kg"] == 85.0
 
-        # Buscar el grupo de Press de Banca 1 rep (solo 1 registro -> sin previous ni delta)
         bench_1 = next(
             g for g in groups if g["exercise_name"] == "Press de Banca" and g["reps"] == 1
         )
@@ -268,7 +316,6 @@ def test_get_records_progression_authenticated_and_delta():
         assert bench_1["delta_kg"] is None
         assert len(bench_1["history"]) == 1
 
-        # Sentadilla 3 reps
         squat_3 = next(
             g for g in groups if g["exercise_name"] == "Sentadilla" and g["reps"] == 3
         )
@@ -281,8 +328,8 @@ def test_get_records_progression_authenticated_and_delta():
 def test_update_record_flow():
     """Valida edición exitosa, validaciones de campo y aislamiento entre usuarios."""
     app.dependency_overrides[get_current_user] = lambda: USER_A
+    _override_records_service(InMemoryPersonalRecordRepository())
     try:
-        # 1. Crear un récord
         create_res = client.post(
             "/api/v1/records",
             json={
@@ -295,7 +342,6 @@ def test_update_record_flow():
         assert create_res.status_code == 201
         rec_id = create_res.json()["id"]
 
-        # 2. Modificar peso y repeticiones
         update_res = client.put(
             f"/api/v1/records/{rec_id}",
             json={"weight_kg": 22.5, "reps": 8, "notes": "Subí el peso con buena técnica"},
@@ -306,14 +352,12 @@ def test_update_record_flow():
         assert updated["reps"] == 8
         assert updated["notes"] == "Subí el peso con buena técnica"
 
-        # 3. Validación de peso inválido
         invalid_res = client.put(
             f"/api/v1/records/{rec_id}",
             json={"weight_kg": -5.0},
         )
         assert invalid_res.status_code in (400, 422)
 
-        # 4. Intentar actualizar desde otro usuario (USER_B) -> 404
         app.dependency_overrides[get_current_user] = lambda: USER_B
         forbidden_update = client.put(
             f"/api/v1/records/{rec_id}",
@@ -327,8 +371,8 @@ def test_update_record_flow():
 def test_delete_record_flow():
     """Valida eliminación exitosa y aislamiento de borrado entre usuarios."""
     app.dependency_overrides[get_current_user] = lambda: USER_A
+    _override_records_service(InMemoryPersonalRecordRepository())
     try:
-        # 1. Crear un récord
         create_res = client.post(
             "/api/v1/records",
             json={
@@ -341,17 +385,14 @@ def test_delete_record_flow():
         assert create_res.status_code == 201
         rec_id = create_res.json()["id"]
 
-        # 2. Intentar borrar desde otro usuario (USER_B) -> 404
         app.dependency_overrides[get_current_user] = lambda: USER_B
         forbidden_del = client.delete(f"/api/v1/records/{rec_id}")
         assert forbidden_del.status_code == 404
 
-        # 3. Borrar con el dueño legítimo (USER_A) -> 204
         app.dependency_overrides[get_current_user] = lambda: USER_A
         del_res = client.delete(f"/api/v1/records/{rec_id}")
         assert del_res.status_code == 204
 
-        # 4. Verificar que ya no aparece en el listado
         list_res = client.get("/api/v1/records")
         assert list_res.status_code == 200
         assert not any(r["id"] == rec_id for r in list_res.json())

@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from fastapi import HTTPException, status
 from app.core.config import settings
@@ -16,11 +17,32 @@ from app.utils.auth_profile import profile_fields_from_auth_metadata
 
 logger = logging.getLogger(__name__)
 
+REGISTRATION_PENDING_MESSAGE = (
+    "Si el correo no estaba registrado, enviamos un enlace de confirmación a tu casilla. "
+    "Si ya tenías una cuenta, iniciá sesión o recuperá tu contraseña."
+)
+
+_DUPLICATE_SIGNUP_MARKERS = (
+    "already registered",
+    "already exists",
+    "user_already_exists",
+    "duplicate",
+)
+_DUPLICATE_SIGNUP_CODES = {"user_already_exists", "email_exists", "23505"}
+
+
+def _is_duplicate_signup_error(exc: Exception) -> bool:
+    code = str(getattr(exc, "code", "") or "").lower()
+    if code in _DUPLICATE_SIGNUP_CODES:
+        return True
+    err_str = str(exc).lower()
+    return any(marker in err_str for marker in _DUPLICATE_SIGNUP_MARKERS)
+
 
 class AuthService:
     """
-    Capa de servicio que orquesta la lógica de negocio para autenticación,
-    soporte de mock auth para desarrollo y recuperación de contraseña.
+    Capa de servicio que orquesta la lógica de negocio para autenticación
+    y recuperación de contraseña.
     """
 
     def __init__(
@@ -32,24 +54,21 @@ class AuthService:
         self.user_repo = user_repo or get_user_repository()
 
     @staticmethod
-    def _mock_role(email: str) -> str:
-        normalized = email.strip().lower()
-        if normalized.startswith("admin"):
-            return "admin"
-        if normalized.startswith("trainer") or normalized == "kbeandoro@gmail.com":
-            return "coach"
-        return "athlete"
-
-    @staticmethod
-    def _mock_refresh_role(refresh_token: str) -> str:
-        parts = refresh_token.removeprefix("mock_refresh_token_").split("_")
-        role = parts[0] if parts else ""
-        return role if role in {"admin", "coach"} else "athlete"
+    def _pending_registration_response() -> RegistrationResponse:
+        return RegistrationResponse(
+            access_token=None,
+            token_type="bearer",
+            expires_in=None,
+            refresh_token=None,
+            user=None,
+            message=REGISTRATION_PENDING_MESSAGE,
+        )
 
     async def register(self, payload: UserRegisterRequest) -> RegistrationResponse:
         """Registra un nuevo usuario en Auth y sincroniza su perfil en la base de datos."""
         try:
-            auth_response = self.auth_repo.sign_up(
+            auth_response = await asyncio.to_thread(
+                self.auth_repo.sign_up,
                 email=payload.email,
                 password=payload.password,
                 data={
@@ -58,10 +77,13 @@ class AuthService:
                     "role": "athlete",
                 },
             )
-        except Exception as e:
+        except Exception as exc:
+            if _is_duplicate_signup_error(exc):
+                return self._pending_registration_response()
+            logger.exception("Error al registrar usuario en Supabase Auth")
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Error al registrar usuario en Supabase Auth: {str(e)}",
+                detail="No se pudo completar el registro. Verifica los datos e intenta nuevamente.",
             )
 
         user = getattr(auth_response, "user", None)
@@ -72,13 +94,17 @@ class AuthService:
             )
 
         session = getattr(auth_response, "session", None)
-
         access_token = session.access_token if session else None
         refresh_token = getattr(session, "refresh_token", None) if session else None
         expires_in = getattr(session, "expires_in", None) if session else None
 
+        if session is None:
+            identities = getattr(user, "identities", None)
+            if identities is not None and len(identities) == 0:
+                return self._pending_registration_response()
+
         # Sincronización o recuperación de perfil
-        profile = self.user_repo.get_profile_by_id(user.id)
+        profile = await asyncio.to_thread(self.user_repo.get_profile_by_id, user.id)
         if not profile:
             fallback_data = {
                 "id": user.id,
@@ -88,48 +114,30 @@ class AuthService:
                 "role": "athlete",
                 "profile_image_url": None,
             }
-            profile = self.user_repo.upsert_profile(fallback_data)
+            profile = await asyncio.to_thread(self.user_repo.upsert_profile, fallback_data)
+
+        if not access_token:
+            return self._pending_registration_response()
+
         return RegistrationResponse(
             access_token=access_token,
             token_type="bearer",
             expires_in=expires_in,
             refresh_token=refresh_token,
             user=UserProfileResponse(**profile.model_dump()),
-            message=(
-                None
-                if access_token
-                else "Cuenta creada. Verifica tu correo y luego inicia sesión."
-            ),
+            message=None,
         )
 
     async def login(self, payload: UserLoginRequest) -> TokenResponse:
-        """
-        Autentica al usuario. Si USE_MOCK_AUTH está activo,
-        retorna un token y usuario de prueba para trabajar sin Supabase.
-        """
-        if settings.USE_MOCK_AUTH:
-            mock_profile = UserProfileResponse(
-                id="00000000-0000-0000-0000-000000000001",
-                email=payload.email,
-                first_name="Dev",
-                last_name="Coach",
-                role=self._mock_role(payload.email),
-                profile_image_url=None,
-            )
-            return TokenResponse(
-                access_token="mock_access_token_dev_environment",
-                token_type="bearer",
-                expires_in=86400,
-                refresh_token=f"mock_refresh_token_{mock_profile.role}",
-                user=mock_profile,
-            )
-
+        """Autentica al usuario en Supabase Auth y retorna los tokens de sesión."""
         try:
-            auth_response = self.auth_repo.sign_in_with_password(
+            auth_response = await asyncio.to_thread(
+                self.auth_repo.sign_in_with_password,
                 email=payload.email,
                 password=payload.password,
             )
-        except Exception:
+        except Exception as exc:
+            logger.warning("Fallo al autenticar usuario en Supabase Auth: %s", type(exc).__name__)
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Credenciales incorrectas o usuario no encontrado",
@@ -144,7 +152,7 @@ class AuthService:
                 detail="Credenciales inválidas",
             )
 
-        profile = self.user_repo.get_profile_by_id(user.id)
+        profile = await asyncio.to_thread(self.user_repo.get_profile_by_id, user.id)
         if not profile:
             meta = getattr(user, "user_metadata", {}) or {}
             metadata_fields = profile_fields_from_auth_metadata(meta)
@@ -155,7 +163,7 @@ class AuthService:
                 "first_name": metadata_fields["first_name"] or "Usuario",
                 "role": "athlete",
             }
-            profile = self.user_repo.upsert_profile(fallback_profile)
+            profile = await asyncio.to_thread(self.user_repo.upsert_profile, fallback_profile)
         return TokenResponse(
             access_token=session.access_token,
             token_type="bearer",
@@ -165,36 +173,14 @@ class AuthService:
         )
 
     async def refresh_token(self, payload: RefreshTokenRequest) -> TokenResponse:
-        """
-        Renueva el access token a partir de un refresh token válido.
-        Soporta modo mock auth y Supabase Auth en producción.
-        """
-        if settings.USE_MOCK_AUTH:
-            if payload.refresh_token == "invalid_token":
-                raise HTTPException(
-                    status_code=status.HTTP_401_UNAUTHORIZED,
-                    detail="Refresh token inválido o expirado",
-                )
-            mock_profile = UserProfileResponse(
-                id="00000000-0000-0000-0000-000000000001",
-                email="dev.coach@mio.app",
-                first_name="Dev",
-                last_name="Coach",
-                role=self._mock_refresh_role(payload.refresh_token),
-                profile_image_url=None,
-            )
-            return TokenResponse(
-                access_token="mock_access_token_dev_environment_refreshed",
-                token_type="bearer",
-                expires_in=86400,
-                refresh_token=f"mock_refresh_token_{mock_profile.role}_refreshed",
-                user=mock_profile,
-            )
-
+        """Renueva el access token a partir de un refresh token válido en Supabase Auth."""
         try:
-            auth_response = self.auth_repo.refresh_session(payload.refresh_token)
+            auth_response = await asyncio.to_thread(
+                self.auth_repo.refresh_session,
+                payload.refresh_token,
+            )
         except Exception as exc:
-            logger.warning("Fallo al refrescar sesión en Supabase Auth: %s", exc)
+            logger.warning("Fallo al refrescar sesión en Supabase Auth: %s", type(exc).__name__)
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Refresh token inválido o expirado",
@@ -209,7 +195,7 @@ class AuthService:
                 detail="No se pudo renovar la sesión con el token provisto",
             )
 
-        profile = self.user_repo.get_profile_by_id(user.id)
+        profile = await asyncio.to_thread(self.user_repo.get_profile_by_id, user.id)
         if not profile:
             meta = getattr(user, "user_metadata", {}) or {}
             metadata_fields = profile_fields_from_auth_metadata(meta)
@@ -220,7 +206,7 @@ class AuthService:
                 "first_name": metadata_fields["first_name"] or "Usuario",
                 "role": "athlete",
             }
-            profile = self.user_repo.upsert_profile(fallback_profile)
+            profile = await asyncio.to_thread(self.user_repo.upsert_profile, fallback_profile)
         return TokenResponse(
             access_token=session.access_token,
             token_type="bearer",
@@ -238,13 +224,11 @@ class AuthService:
             "Si el correo está registrado, recibirás un enlace "
             "para restablecer tu contraseña."
         )
-        if settings.USE_MOCK_AUTH:
-            return MessageResponse(message=generic_msg)
-
         try:
             if not settings.FRONTEND_RESET_PASSWORD_URL:
                 raise RuntimeError("FRONTEND_RESET_PASSWORD_URL no está configurado")
-            self.auth_repo.reset_password_for_email(
+            await asyncio.to_thread(
+                self.auth_repo.reset_password_for_email,
                 email,
                 settings.FRONTEND_RESET_PASSWORD_URL,
             )
@@ -255,19 +239,17 @@ class AuthService:
 
     async def reset_password(self, token: str, new_password: str) -> MessageResponse:
         """Verifica token y actualiza la contraseña del usuario."""
-        if settings.USE_MOCK_AUTH:
-            return MessageResponse(message="Contraseña restablecida exitosamente.")
-
         try:
-            verify_res = self.auth_repo.verify_otp(token=token, otp_type="recovery")
-            if verify_res and getattr(verify_res, "session", None):
-                self.auth_repo.update_user({"password": new_password})
-            else:
-                raise ValueError("Token inválido o expirado")
-        except Exception as e:
+            await asyncio.to_thread(
+                self.auth_repo.reset_password_with_otp,
+                token,
+                new_password,
+            )
+        except Exception:
+            logger.exception("No se pudo restablecer la contraseña")
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"No se pudo restablecer la contraseña: {str(e)}",
+                detail="No se pudo restablecer la contraseña. El enlace o código es inválido o ha expirado.",
             )
 
         return MessageResponse(message="Contraseña restablecida exitosamente.")

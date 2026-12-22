@@ -69,13 +69,15 @@ class AuthRepository {
       lastName: lastName,
     );
     final token = data['access_token'] as String?;
-    final user = UserModel.fromJson(data['user'] as Map<String, dynamic>);
-    if (token == null || token.isEmpty) {
+    final rawUser = data['user'];
+    final user =
+        rawUser is Map<String, dynamic> ? UserModel.fromJson(rawUser) : null;
+    if (token == null || token.isEmpty || user == null) {
       return RegistrationResult(
         status: RegistrationStatus.emailConfirmationRequired,
         user: user,
         message: data['message'] as String? ??
-            'Cuenta creada. Verifica tu correo para activar la cuenta.',
+            'Si el correo no estaba registrado, enviamos un enlace de confirmación a tu casilla. Si ya tenías una cuenta, iniciá sesión o recuperá tu contraseña.',
       );
     }
     final refreshToken = data['refresh_token'] as String?;

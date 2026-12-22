@@ -8,6 +8,7 @@ from app.schemas.user import (
     UserRoleUpdateRequest,
 )
 from app.schemas.auth import MessageResponse
+from app.utils.file_utils import MAX_IMAGE_SIZE_BYTES
 
 router = APIRouter()
 
@@ -73,7 +74,7 @@ async def upload_my_avatar(
     Sube un archivo de imagen (JPG, PNG, WebP) al bucket de Supabase Storage
     y actualiza la URL pública en public.profiles.
     """
-    contents = await file.read()
+    contents = await file.read(MAX_IMAGE_SIZE_BYTES + 1)
     return await service.upload_avatar(
         user_id=current_user.id,
         file_bytes=contents,
