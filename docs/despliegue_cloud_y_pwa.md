@@ -50,8 +50,7 @@ Las variables de entorno **no se versionan**: se cargan en el panel de Render y 
 | `SUPABASE_JWT_SECRET` | Panel | JWT secret del proyecto |
 | `BACKEND_CORS_ORIGINS` | Panel / blueprint | JSON, nunca vacío. Arrancar con `[]`; después del FE: `["https://mio-app.vercel.app"]` |
 | `SUPABASE_AVATARS_BUCKET` | Blueprint default `profiles` | Debe coincidir con el bucket real |
-| `USE_MOCK_AUTH` | Blueprint default `false` | No activar en producción |
-| `BACKEND_CORS_ORIGIN_REGEX` | Blueprint | Ya incluye `*.vercel.app` + localhost |
+| `BACKEND_CORS_ORIGIN_REGEX` | Blueprint | Solo permite previews `anotador*.vercel.app` + localhost |
 | `PORT` / `ENVIRONMENT` | Blueprint | `8000` / `production` |
 
 3. Verificar: `https://<servicio>.onrender.com/api/v1/health`

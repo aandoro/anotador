@@ -13,7 +13,7 @@ from app.schemas.user import (
     UserProfileUpdateRequest,
 )
 from app.utils.file_utils import (
-    resolve_and_validate_image_mime,
+    validate_and_sanitize_image,
     generate_storage_file_path,
 )
 
@@ -54,7 +54,7 @@ class UserService:
 
     async def get_profile(self, user_id: str) -> UserProfileResponse:
         """Recupera el perfil de un usuario."""
-        profile = self.user_repo.get_profile_by_id(user_id)
+        profile = await asyncio.to_thread(self.user_repo.get_profile_by_id, user_id)
         if not profile:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -63,7 +63,11 @@ class UserService:
         return UserProfileResponse(**profile.model_dump())
 
     async def list_users(self, limit: int, offset: int) -> list[UserProfileResponse]:
-        profiles = self.user_repo.list_profiles(limit=limit, offset=offset)
+        profiles = await asyncio.to_thread(
+            self.user_repo.list_profiles,
+            limit=limit,
+            offset=offset,
+        )
         return [UserProfileResponse(**profile.model_dump()) for profile in profiles]
 
     async def update_user_role(
@@ -77,14 +81,14 @@ class UserService:
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Se requieren permisos de administrador",
             )
-        profile = self.user_repo.get_profile_by_id(user_id)
+        profile = await asyncio.to_thread(self.user_repo.get_profile_by_id, user_id)
         if not profile:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Perfil de usuario no encontrado",
             )
         if profile.role == "admin" and role != "admin":
-            if self.user_repo.count_profiles_by_role("admin") <= 1:
+            if await asyncio.to_thread(self.user_repo.count_profiles_by_role, "admin") <= 1:
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
                     detail="No se puede quitar el rol del único administrador",
@@ -94,7 +98,7 @@ class UserService:
             alphabet = string.ascii_uppercase + string.digits
             for _ in range(10):
                 code = "MIO-" + "".join(secrets.choice(alphabet) for _ in range(8))
-                if not self.user_repo.coach_code_exists(code):
+                if not await asyncio.to_thread(self.user_repo.coach_code_exists, code):
                     update_data["coach_code"] = code
                     break
             else:
@@ -102,7 +106,11 @@ class UserService:
                     status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                     detail="No se pudo asignar un código de entrenador",
                 )
-        updated = self.user_repo.update_profile(user_id, update_data)
+        updated = await asyncio.to_thread(
+            self.user_repo.update_profile,
+            user_id,
+            update_data,
+        )
         if not updated:
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -124,7 +132,7 @@ class UserService:
             del update_data["email"]
 
         if not update_data:
-            profile = self.user_repo.get_profile_by_id(user_id)
+            profile = await asyncio.to_thread(self.user_repo.get_profile_by_id, user_id)
             if not profile:
                 raise HTTPException(
                     status_code=status.HTTP_404_NOT_FOUND,
@@ -134,7 +142,11 @@ class UserService:
 
         update_data["updated_at"] = datetime.now(timezone.utc).isoformat()
 
-        updated_profile = self.user_repo.update_profile(user_id, update_data)
+        updated_profile = await asyncio.to_thread(
+            self.user_repo.update_profile,
+            user_id,
+            update_data,
+        )
         if not updated_profile:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -154,28 +166,33 @@ class UserService:
         Valida el formato/tamaño del archivo, lo almacena en el bucket
         y actualiza la URL pública en el perfil.
         """
-        resolved_mime = resolve_and_validate_image_mime(
-            content_type=content_type,
-            filename=filename,
-            file_bytes=file_bytes,
+        sanitized_bytes, resolved_mime, file_ext = await asyncio.to_thread(
+            validate_and_sanitize_image,
+            file_bytes,
         )
-        storage_path = generate_storage_file_path(user_id, filename)
+        storage_path = generate_storage_file_path(user_id, file_ext)
 
         try:
-            self.user_repo.upload_avatar(
+            await asyncio.to_thread(
+                self.user_repo.upload_avatar,
                 storage_path=storage_path,
-                file_bytes=file_bytes,
+                file_bytes=sanitized_bytes,
                 content_type=resolved_mime,
             )
-        except Exception as e:
+        except Exception:
+            logger.exception("Error al subir la imagen de perfil")
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=f"Error al subir imagen al bucket de Storage: {str(e)}",
+                detail="Error al subir la imagen de perfil",
             )
 
-        public_url = self.user_repo.get_avatar_public_url(storage_path)
+        public_url = await asyncio.to_thread(
+            self.user_repo.get_avatar_public_url,
+            storage_path,
+        )
 
-        updated_profile = self.user_repo.update_profile(
+        updated_profile = await asyncio.to_thread(
+            self.user_repo.update_profile,
             user_id=user_id,
             update_data={
                 "profile_image_url": public_url,

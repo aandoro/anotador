@@ -60,5 +60,5 @@ class RegistrationResponse(BaseModel):
     token_type: str = "bearer"
     expires_in: Optional[int] = None
     refresh_token: Optional[str] = None
-    user: UserProfileResponse
+    user: Optional[UserProfileResponse] = None
     message: Optional[str] = None

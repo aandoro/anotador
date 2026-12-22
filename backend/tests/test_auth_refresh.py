@@ -1,35 +1,61 @@
 import asyncio
 from unittest.mock import MagicMock
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from app.main import app
-from app.core.config import settings
-from app.services.auth_service import AuthService
-from app.schemas.auth import RefreshTokenRequest
-from app.models.user import ProfileModel, UserModel
-from fastapi import HTTPException
+from app.services.auth_service import AuthService, get_auth_service
+from app.schemas.auth import RefreshTokenRequest, TokenResponse
+from app.schemas.user import UserProfileResponse
+from app.models.user import ProfileModel
 
 client = TestClient(app)
 
 
-def test_refresh_token_endpoint_success_mock(monkeypatch):
-    """Valida 200 OK con mock auth habilitado."""
-    monkeypatch.setattr(settings, "USE_MOCK_AUTH", True)
-    res = client.post("/api/v1/auth/refresh", json={"refresh_token": "valid_mock_token"})
-    assert res.status_code == 200
-    data = res.json()
-    assert "access_token" in data
-    assert "refresh_token" in data
-    assert data["token_type"] == "bearer"
-    assert data["user"]["email"] == "dev.coach@mio.app"
+def test_refresh_token_endpoint_success():
+    """Valida 200 OK usando fake AuthService inyectado por dependency_overrides."""
+    class FakeAuthService:
+        async def refresh_token(self, payload: RefreshTokenRequest) -> TokenResponse:
+            assert payload.refresh_token == "valid_refresh_token"
+            return TokenResponse(
+                access_token="new_access_token",
+                token_type="bearer",
+                expires_in=3600,
+                refresh_token="new_refresh_token",
+                user=UserProfileResponse(
+                    id="user-123",
+                    email="athlete@mio.app",
+                    first_name="Ari",
+                    last_name="Atleta",
+                    role="athlete",
+                ),
+            )
+
+    app.dependency_overrides[get_auth_service] = lambda: FakeAuthService()
+    try:
+        res = client.post("/api/v1/auth/refresh", json={"refresh_token": "valid_refresh_token"})
+        assert res.status_code == 200
+        data = res.json()
+        assert data["access_token"] == "new_access_token"
+        assert data["refresh_token"] == "new_refresh_token"
+        assert data["token_type"] == "bearer"
+        assert data["user"]["email"] == "athlete@mio.app"
+    finally:
+        app.dependency_overrides.clear()
 
 
-def test_refresh_token_endpoint_invalid_token(monkeypatch):
+def test_refresh_token_endpoint_invalid_token():
     """Valida 401 Unauthorized ante un refresh_token inválido."""
-    monkeypatch.setattr(settings, "USE_MOCK_AUTH", True)
-    res = client.post("/api/v1/auth/refresh", json={"refresh_token": "invalid_token"})
-    assert res.status_code == 401
-    assert "inválido" in res.json()["detail"].lower()
+    mock_auth_repo = MagicMock()
+    mock_auth_repo.refresh_session.side_effect = RuntimeError("expired")
+    service = AuthService(auth_repo=mock_auth_repo, user_repo=MagicMock())
+    app.dependency_overrides[get_auth_service] = lambda: service
+    try:
+        res = client.post("/api/v1/auth/refresh", json={"refresh_token": "invalid_token"})
+        assert res.status_code == 401
+        assert "inválido" in res.json()["detail"].lower()
+    finally:
+        app.dependency_overrides.clear()
 
 
 def test_refresh_token_endpoint_validation_empty():
@@ -44,10 +70,8 @@ def test_refresh_token_endpoint_missing_payload():
     assert res.status_code == 422
 
 
-def test_auth_service_refresh_token_supabase_success(monkeypatch):
-    """Prueba unitaria de AuthService con Supabase simulado exitoso (USE_MOCK_AUTH=False)."""
-    monkeypatch.setattr(settings, "USE_MOCK_AUTH", False)
-
+def test_auth_service_refresh_token_supabase_success():
+    """Prueba unitaria de AuthService con Supabase simulado exitoso."""
     mock_auth_repo = MagicMock()
     mock_user_repo = MagicMock()
 
@@ -82,10 +106,8 @@ def test_auth_service_refresh_token_supabase_success(monkeypatch):
     mock_auth_repo.refresh_session.assert_called_once_with("valid_sb_token")
 
 
-def test_auth_service_refresh_token_supabase_failure(monkeypatch):
+def test_auth_service_refresh_token_supabase_failure():
     """Prueba unitaria de AuthService cuando Supabase rechaza el refresh_token."""
-    monkeypatch.setattr(settings, "USE_MOCK_AUTH", False)
-
     mock_auth_repo = MagicMock()
     mock_auth_repo.refresh_session.side_effect = Exception("Supabase Auth token expired")
 

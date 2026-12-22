@@ -28,7 +28,7 @@ async def login_user(
     payload: UserLoginRequest,
     service: AuthService = Depends(get_auth_service),
 ):
-    """Autentica al usuario en Supabase Auth o modo mock y retorna los tokens."""
+    """Autentica al usuario en Supabase Auth y retorna los tokens."""
     return await service.login(payload)
 
 

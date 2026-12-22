@@ -13,7 +13,7 @@ from app.models.user import ProfileModel
 from app.schemas.auth import UserRegisterRequest
 from app.schemas.trainer import InvitationCreateRequest
 from app.schemas.user import UserProfileResponse
-from app.services.auth_service import AuthService
+from app.services.auth_service import AuthService, REGISTRATION_PENDING_MESSAGE
 from app.services.trainer_service import TrainerService
 
 
@@ -89,7 +89,8 @@ def test_public_registration_does_not_accept_or_assign_client_role():
         AuthService(auth_repo, RegistrationUserRepository()).register(payload)
     )
     assert pending.access_token is None
-    assert "Verifica tu correo" in pending.message
+    assert pending.user is None
+    assert pending.message == REGISTRATION_PENDING_MESSAGE
 
 
 class MemoryTrainerRepository:
@@ -398,21 +399,53 @@ def test_relationship_and_mail_flows_are_versioned_and_configurable():
     assert "<!doctype html>" in sender_source
 
 
-def test_mock_auth_preserves_each_supported_role_on_refresh(monkeypatch):
-    monkeypatch.setattr(settings, "USE_MOCK_AUTH", True)
-    service = AuthService()
-    for email, expected_role in (
-        ("athlete@example.com", "athlete"),
-        ("trainer@example.com", "coach"),
-        ("admin@example.com", "admin"),
-    ):
+def test_auth_preserves_each_supported_role_on_login_and_refresh():
+    for expected_role in ("athlete", "coach", "admin"):
+        user_id = f"user-{expected_role}"
+        email = f"{expected_role}@example.com"
+        profile = ProfileModel(
+            id=user_id,
+            email=email,
+            first_name="Test",
+            last_name="User",
+            role=expected_role,
+        )
+
+        class FakeAuthRepo:
+            def sign_in_with_password(self, **_kwargs):
+                return SimpleNamespace(
+                    user=SimpleNamespace(id=user_id, email=email, user_metadata={}),
+                    session=SimpleNamespace(
+                        access_token=f"access-{expected_role}",
+                        refresh_token=f"refresh-{expected_role}",
+                        expires_in=3600,
+                    ),
+                )
+
+            def refresh_session(self, refresh_token):
+                assert refresh_token == f"refresh-{expected_role}"
+                return SimpleNamespace(
+                    user=SimpleNamespace(id=user_id, email=email, user_metadata={}),
+                    session=SimpleNamespace(
+                        access_token=f"access-{expected_role}-2",
+                        refresh_token=f"refresh-{expected_role}-2",
+                        expires_in=3600,
+                    ),
+                )
+
+        class FakeUserRepo:
+            def get_profile_by_id(self, requested_id):
+                return profile if requested_id == user_id else None
+
+            def upsert_profile(self, _payload):
+                raise AssertionError("No debe crear perfil cuando ya existe")
+
+        service = AuthService(auth_repo=FakeAuthRepo(), user_repo=FakeUserRepo())
         login = asyncio.run(
-            service.login(type("Login", (), {"email": email, "password": "unused"})())
+            service.login(SimpleNamespace(email=email, password="secret"))
         )
         refreshed = asyncio.run(
-            service.refresh_token(
-                type("Refresh", (), {"refresh_token": login.refresh_token})()
-            )
+            service.refresh_token(SimpleNamespace(refresh_token=login.refresh_token))
         )
         assert login.user.role == expected_role
         assert refreshed.user.role == expected_role

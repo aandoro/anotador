@@ -84,6 +84,11 @@ def test_fills_existing_empty_profile_from_auth_metadata(monkeypatch):
         "test-secret-for-google-profile-mapping-123",
     )
     monkeypatch.setattr(
+        settings,
+        "SUPABASE_URL",
+        "https://example.supabase.co",
+    )
+    monkeypatch.setattr(
         security,
         "supabase_admin_client",
         SimpleNamespace(auth=SimpleNamespace(admin=FakeAdmin())),
@@ -100,7 +105,12 @@ def test_fills_existing_empty_profile_from_auth_metadata(monkeypatch):
         lambda: SimpleNamespace(get_user_by_id=lambda _: SimpleNamespace(user=auth_user)),
     )
     token = jwt.encode(
-        {"sub": user_id, "exp": 2_000_000_000},
+        {
+            "sub": user_id,
+            "exp": 2_000_000_000,
+            "aud": "authenticated",
+            "iss": "https://example.supabase.co/auth/v1",
+        },
         settings.SUPABASE_JWT_SECRET,
         algorithm="HS256",
     )

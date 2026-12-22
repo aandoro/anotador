@@ -1,19 +1,22 @@
 import asyncio
-import pytest
-import jwt
 import time
-from fastapi.testclient import TestClient
+from types import SimpleNamespace
+
+import jwt
+import pytest
 from fastapi import HTTPException
+from fastapi.testclient import TestClient
+
 from app.main import app
 from app.core.config import settings
-from app.schemas.user import UserProfileResponse
 from app.core.security import get_current_user, verify_supabase_jwt
-from app.services.auth_service import AuthService
+from app.models.user import ProfileModel
+from app.schemas.user import UserProfileResponse
+from app.services.auth_service import AuthService, get_auth_service
 from app.services.user_service import get_user_service
 
 client = TestClient(app)
 
-# Usuario mock para tests
 MOCK_USER = UserProfileResponse(
     id="test-user-uuid-1234",
     email="trainer.test@mio.app",
@@ -62,50 +65,94 @@ def test_update_me_rejects_email_mutation():
 
 
 def test_jwt_verification_valid_and_expired(monkeypatch):
-    """Prueba unitaria de la función de validación de JWT con SUPABASE_JWT_SECRET."""
+    """Prueba unitaria de la función de validación estricta de JWT."""
     test_secret = "test-jwt-secret-key-12345678901234567890"
+    test_url = "https://example.supabase.co"
     monkeypatch.setattr(settings, "SUPABASE_JWT_SECRET", test_secret)
+    monkeypatch.setattr(settings, "SUPABASE_URL", test_url)
 
-    # Token válido
-    payload = {"sub": "user-uuid-999", "exp": int(time.time()) + 3600}
+    payload = {
+        "sub": "user-uuid-999",
+        "exp": int(time.time()) + 3600,
+        "aud": "authenticated",
+        "iss": f"{test_url}/auth/v1",
+    }
     token = jwt.encode(payload, settings.SUPABASE_JWT_SECRET, algorithm="HS256")
     decoded = verify_supabase_jwt(token)
     assert decoded["sub"] == "user-uuid-999"
 
-    # Token expirado
-    expired_payload = {"sub": "user-uuid-999", "exp": int(time.time()) - 3600}
+    expired_payload = {
+        "sub": "user-uuid-999",
+        "exp": int(time.time()) - 3600,
+        "aud": "authenticated",
+        "iss": f"{test_url}/auth/v1",
+    }
     expired_token = jwt.encode(expired_payload, settings.SUPABASE_JWT_SECRET, algorithm="HS256")
     with pytest.raises(HTTPException) as exc:
         verify_supabase_jwt(expired_token)
     assert exc.value.status_code == 401
 
 
-def test_mock_auth_login():
-    """Verifica que con USE_MOCK_AUTH=True el endpoint /login responde exitosamente."""
-    original_mock_setting = settings.USE_MOCK_AUTH
+def test_login_endpoint_with_fake_auth_service():
+    """Verifica que /auth/login delegue en AuthService y retorne tokens y perfil."""
+    class FakeAuthRepo:
+        def sign_in_with_password(self, email, password):
+            assert email == "dev@mio.app"
+            assert password == "validpassword"
+            return SimpleNamespace(
+                user=SimpleNamespace(id="user-1", email=email, user_metadata={}),
+                session=SimpleNamespace(
+                    access_token="sb_access_token",
+                    refresh_token="sb_refresh_token",
+                    expires_in=3600,
+                ),
+            )
+
+    class FakeUserRepo:
+        def get_profile_by_id(self, user_id):
+            assert user_id == "user-1"
+            return ProfileModel(
+                id="user-1",
+                email="dev@mio.app",
+                first_name="Dev",
+                last_name="Coach",
+                role="coach",
+            )
+
+    service = AuthService(auth_repo=FakeAuthRepo(), user_repo=FakeUserRepo())
+    app.dependency_overrides[get_auth_service] = lambda: service
     try:
-        settings.USE_MOCK_AUTH = True
         res = client.post(
             "/api/v1/auth/login",
-            json={"email": "dev@mio.app", "password": "anypassword"},
+            json={"email": "dev@mio.app", "password": "validpassword"},
         )
         assert res.status_code == 200
         data = res.json()
-        assert data["access_token"] == "mock_access_token_dev_environment"
+        assert data["access_token"] == "sb_access_token"
+        assert data["refresh_token"] == "sb_refresh_token"
         assert data["user"]["email"] == "dev@mio.app"
         assert data["user"]["first_name"] == "Dev"
     finally:
-        settings.USE_MOCK_AUTH = original_mock_setting
+        app.dependency_overrides.clear()
 
 
-def test_forgot_password_anti_enumeration():
+def test_forgot_password_anti_enumeration(monkeypatch):
     """
-    Verifica que /auth/forgot-password responda 200 tanto con mock como simulando Supabase,
-    manteniendo respuesta genérica para prevenir enumeración.
+    Verifica que /auth/forgot-password responda 200 con mensaje genérico
+    aun si falla la entrega de correo en el repositorio.
     """
-    original_mock_setting = settings.USE_MOCK_AUTH
+    class FailingAuthRepo:
+        def reset_password_for_email(self, _email, _redirect_to):
+            raise RuntimeError("user not found")
+
+    monkeypatch.setattr(
+        settings,
+        "FRONTEND_RESET_PASSWORD_URL",
+        "https://anotador-swart.vercel.app/reset-password",
+    )
+    service = AuthService(auth_repo=FailingAuthRepo(), user_repo=object())
+    app.dependency_overrides[get_auth_service] = lambda: service
     try:
-        settings.USE_MOCK_AUTH = True
         res = client.post(
             "/api/v1/auth/forgot-password",
             json={"email": "usuario.desconocido@mio.app"},
@@ -115,7 +162,7 @@ def test_forgot_password_anti_enumeration():
         assert "message" in data
         assert "restablecer tu contraseña" in data["message"]
     finally:
-        settings.USE_MOCK_AUTH = original_mock_setting
+        app.dependency_overrides.clear()
 
 
 def test_forgot_password_uses_supabase_email_delivery(monkeypatch):
@@ -127,7 +174,6 @@ def test_forgot_password_uses_supabase_email_delivery(monkeypatch):
             self.arguments = (email, redirect_to)
 
     auth_repo = FakeAuthRepository()
-    monkeypatch.setattr(settings, "USE_MOCK_AUTH", False)
     monkeypatch.setattr(
         settings,
         "FRONTEND_RESET_PASSWORD_URL",
@@ -170,25 +216,29 @@ def test_update_password_endpoint_requires_authentication_and_uses_current_user(
         app.dependency_overrides.clear()
 
 
-def test_reset_password_mock_and_validation():
-    """Verifica restablecimiento en modo mock y validación de contraseña corta (<8 chars)."""
-    original_mock_setting = settings.USE_MOCK_AUTH
+def test_reset_password_uses_otp_method_and_validates_password():
+    """Verifica restablecimiento vía reset_password_with_otp y validación de contraseña (<8 chars)."""
+    calls = []
+
+    class FakeAuthRepo:
+        def reset_password_with_otp(self, token, new_password, otp_type="recovery"):
+            calls.append((token, new_password, otp_type))
+
+    service = AuthService(auth_repo=FakeAuthRepo(), user_repo=object())
+    app.dependency_overrides[get_auth_service] = lambda: service
     try:
-        settings.USE_MOCK_AUTH = True
-        # Caso exitoso en mock
         res = client.post(
             "/api/v1/auth/reset-password",
-            json={"token": "mock-token-12345", "new_password": "NewSecurePassword123!"},
+            json={"token": "otp-token-12345", "new_password": "NewSecurePassword123!"},
         )
         assert res.status_code == 200
         assert "exitosa" in res.json()["message"]
+        assert calls == [("otp-token-12345", "NewSecurePassword123!", "recovery")]
 
-        # Validación: contraseña menor a 8 caracteres debe dar 422
         res_invalid = client.post(
             "/api/v1/auth/reset-password",
-            json={"token": "mock-token-12345", "new_password": "short"},
+            json={"token": "otp-token-12345", "new_password": "short"},
         )
         assert res_invalid.status_code == 422
     finally:
-        settings.USE_MOCK_AUTH = original_mock_setting
-
+        app.dependency_overrides.clear()

@@ -45,12 +45,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
     } else if (result?.status == RegistrationStatus.emailConfirmationRequired &&
         mounted) {
       final message = result!.message ??
-          'Cuenta creada. Revisa tu correo para confirmar la dirección antes de iniciar sesión.';
+          'Si el correo no estaba registrado, enviamos un enlace de confirmación a tu casilla. Si ya tenías una cuenta, iniciá sesión o recuperá tu contraseña.';
       Navigator.of(context).pop();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(message),
           backgroundColor: AppColors.success,
+          duration: const Duration(seconds: 6),
         ),
       );
     } else if (mounted) {

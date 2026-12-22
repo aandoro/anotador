@@ -4,12 +4,12 @@ enum RegistrationStatus { authenticated, emailConfirmationRequired }
 
 class RegistrationResult {
   final RegistrationStatus status;
-  final UserModel user;
+  final UserModel? user;
   final String? message;
 
   const RegistrationResult({
     required this.status,
-    required this.user,
+    this.user,
     this.message,
   });
 }

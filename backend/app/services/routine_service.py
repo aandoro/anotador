@@ -8,7 +8,7 @@ from typing import Any
 from uuid import uuid4
 
 from fastapi import HTTPException, UploadFile
-from openpyxl import Workbook, load_workbook
+from openpyxl import Workbook
 from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.utils import get_column_letter
 
@@ -30,6 +30,12 @@ from app.schemas.routine import (
     RoutineUpdateRequest,
 )
 from app.schemas.user import UserProfileResponse
+from app.utils.excel_utils import (
+    ExcelLimitError,
+    InvalidExcelError,
+    read_xlsx_rows,
+    sanitize_excel_cell,
+)
 from app.utils.routine_parsing import (
     format_pr_notes,
     parse_athlete_repetitions,
@@ -625,22 +631,15 @@ class RoutineService:
             recorded_prs=recorded_prs,
         )
 
-    async def export(self, user: UserProfileResponse, athlete_id: str) -> tuple[bytes, str]:
-        await self._authorize(user, athlete_id)
-        try:
-            catalog, routine = await asyncio.gather(
-                asyncio.to_thread(self.exercises.list_catalog),
-                asyncio.to_thread(self.routines.active_routine, athlete_id),
-            )
-        except Exception as exc:
-            raise HTTPException(status_code=503, detail="No se pudo cargar el catálogo o rutina") from exc
+    @staticmethod
+    def _build_export_workbook(catalog: list[Any], routine: Any) -> bytes:
         workbook = Workbook()
         sheet = workbook.active
         sheet.title = "Rutina"
         catalog_sheet = workbook.create_sheet("Catalogo_Ejercicios")
         catalog_sheet.append(["Ejercicio"])
         for exercise in catalog:
-            catalog_sheet.append([exercise.name])
+            catalog_sheet.append([sanitize_excel_cell(exercise.name)])
         routine_data = routine.model_dump() if hasattr(routine, "model_dump") else routine
         exercises = routine_data["exercises"] if routine_data else []
         set_count = max(
@@ -662,7 +661,7 @@ class RoutineService:
             allow_blank=False,
         )
         sheet.add_data_validation(validation)
-        validation.add(f"F2:F1048576")
+        validation.add("F2:F1048576")
         for item in exercises:
             set_details = item.get("set_details") or [
                 {
@@ -682,20 +681,26 @@ class RoutineService:
                     ),
                     None,
                 )
+                raw_reps = detail.get("repetitions") if detail else None
+                safe_reps = (
+                    sanitize_excel_cell(raw_reps)
+                    if isinstance(raw_reps, str)
+                    else raw_reps
+                )
                 set_values.extend([
                     detail.get("weight_kg") if detail else None,
-                    detail.get("repetitions") if detail else None,
+                    safe_reps,
                     detail.get("rir_rpe") if detail else None,
                 ])
             sheet.append([
                 item.get("week_number", 1),
                 item.get("day_number", 1),
-                item["day"],
-                item.get("warmup_notes"),
+                sanitize_excel_cell(item["day"]),
+                sanitize_excel_cell(item.get("warmup_notes")),
                 item["sort_order"],
-                item["exercise_name"],
+                sanitize_excel_cell(item["exercise_name"]),
                 item.get("rest_seconds") / 60 if item.get("rest_seconds") is not None else None,
-                item.get("notes"),
+                sanitize_excel_cell(item.get("notes")),
                 *set_values,
             ])
         rep_columns = [
@@ -714,11 +719,23 @@ class RoutineService:
             )
         output = io.BytesIO()
         workbook.save(output)
+        return output.getvalue()
+
+    async def export(self, user: UserProfileResponse, athlete_id: str) -> tuple[bytes, str]:
+        await self._authorize(user, athlete_id)
+        try:
+            catalog, routine = await asyncio.gather(
+                asyncio.to_thread(self.exercises.list_catalog),
+                asyncio.to_thread(self.routines.active_routine, athlete_id),
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail="No se pudo cargar el catálogo o rutina") from exc
+        workbook_bytes = await asyncio.to_thread(self._build_export_workbook, catalog, routine)
         athlete = await asyncio.to_thread(self.trainers.get_profile, athlete_id)
         if not athlete:
             raise HTTPException(status_code=404, detail="Atleta no encontrado")
         filename = f"rutina_{self._safe_name(athlete['first_name'] + ' ' + athlete['last_name'])}_{datetime.now(timezone.utc):%Y-%m-%d}.xlsx"
-        return output.getvalue(), filename
+        return workbook_bytes, filename
 
     @staticmethod
     def _safe_name(value: str) -> str:
@@ -1201,16 +1218,12 @@ class RoutineService:
         data = await upload.read(MAX_WORKBOOK_BYTES + 1)
         if len(data) > MAX_WORKBOOK_BYTES:
             raise HTTPException(status_code=413, detail="El archivo supera el límite de 5 MB")
-        workbook = None
         try:
-            workbook = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
-            sheet = workbook.worksheets[0]
-            rows = list(sheet.iter_rows(values_only=True))
-        except Exception as exc:
+            rows = await asyncio.to_thread(read_xlsx_rows, data)
+        except ExcelLimitError as exc:
+            raise HTTPException(status_code=413, detail=str(exc)) from exc
+        except InvalidExcelError as exc:
             raise HTTPException(status_code=422, detail="El archivo no es un XLSX válido") from exc
-        finally:
-            if workbook is not None:
-                workbook.close()
         headers = self._trim_trailing_blanks(list(rows[0])) if rows else []
         has_visual_week = any(
             re.search(r"\bsemana\s*\d+\b", self._normalized_label(value))
@@ -1245,7 +1258,15 @@ class RoutineService:
             if is_visual:
                 parsed, errors = self._parse_visual_rows(rows)
             else:
-                assert set_count is not None
+                if set_count is None:
+                    raise HTTPException(
+                        status_code=422,
+                        detail=[{
+                            "row": 1,
+                            "field": "encabezados",
+                            "message": "No se pudo determinar la estructura de series del archivo.",
+                        }],
+                    )
                 parsed, errors = self._parse_structured_rows(
                     rows[1:], set_count
                 )

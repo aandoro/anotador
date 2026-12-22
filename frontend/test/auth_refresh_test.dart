@@ -102,6 +102,8 @@ class FakeRemoteDataSource implements AuthRemoteDataSource {
   Future<String> forgotPassword(String email) async => '';
   @override
   Future<String> resetPassword({required String token, required String newPassword}) async => '';
+  @override
+  Future<String> updatePassword(String newPassword) async => '';
 }
 
 void main() {
@@ -205,8 +207,41 @@ void main() {
 
         expect(result.status, RegistrationStatus.emailConfirmationRequired);
         expect(result.message, contains('Verifica tu correo'));
-        expect(result.user.id, 'user-2');
+        expect(result.user?.id, 'user-2');
         expect(localDS.token, isNull);
+        expect(localDS.user, isNull);
+      },
+    );
+
+    test(
+      'maneja respuesta anti-enumeración con access_token null y user null sin guardar sesión',
+      () async {
+        remoteDS.registerResponse = {
+          'access_token': null,
+          'user': null,
+          'message':
+              'Si el correo no estaba registrado, enviamos un enlace de confirmación a tu casilla. Si ya tenías una cuenta, iniciá sesión o recuperá tu contraseña.',
+        };
+
+        final result = await repository.register(
+          email: 'existing-or-new@mio.app',
+          password: 'password',
+          firstName: 'Test',
+          lastName: 'User',
+        );
+
+        expect(result.status, RegistrationStatus.emailConfirmationRequired);
+        expect(result.user, isNull);
+        expect(
+          result.message,
+          contains('Si el correo no estaba registrado'),
+        );
+        expect(
+          result.message,
+          contains('Si ya tenías una cuenta'),
+        );
+        expect(localDS.token, isNull);
+        expect(localDS.refreshToken, isNull);
         expect(localDS.user, isNull);
       },
     );

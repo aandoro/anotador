@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from typing import List, Dict, Any, Optional
 from fastapi import HTTPException, status
 from app.repositories.personal_record_repository import (
@@ -13,6 +14,8 @@ from app.schemas.personal_record import (
     ProgressionGroupResponse,
 )
 from app.repositories.routine_repository import RoutineRepository, get_routine_repository
+
+logger = logging.getLogger(__name__)
 
 
 class PersonalRecordService:
@@ -29,7 +32,16 @@ class PersonalRecordService:
         """
         Obtiene los récords personales pertenecientes al usuario autenticado.
         """
-        models = await asyncio.to_thread(self.record_repo.list_by_user_id, user_id)
+        try:
+            models = await asyncio.to_thread(self.record_repo.list_by_user_id, user_id)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            logger.exception("No se pudieron consultar los récords personales")
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="No se pudieron consultar los récords personales",
+            ) from exc
         return [PersonalRecordResponse(**model.model_dump()) for model in models]
 
     async def create_record(
@@ -74,11 +86,14 @@ class PersonalRecordService:
         try:
             model = await asyncio.to_thread(self.record_repo.create, record_dict)
             return PersonalRecordResponse(**model.model_dump())
-        except Exception as e:
+        except HTTPException:
+            raise
+        except Exception as exc:
+            logger.exception("Error al registrar el récord personal")
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=f"Error al registrar el récord personal: {str(e)}",
-            )
+                detail="Error al registrar el récord personal",
+            ) from exc
 
     async def update_record(
         self,
@@ -89,7 +104,16 @@ class PersonalRecordService:
         """
         Valida propiedad y actualiza un récord personal existente del usuario autenticado.
         """
-        existing = await asyncio.to_thread(self.record_repo.get_by_id, record_id)
+        try:
+            existing = await asyncio.to_thread(self.record_repo.get_by_id, record_id)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            logger.exception("No se pudieron consultar los récords personales")
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="No se pudieron consultar los récords personales",
+            ) from exc
         if not existing or existing.user_id != user_id:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -140,17 +164,27 @@ class PersonalRecordService:
             return PersonalRecordResponse(**updated_model.model_dump())
         except HTTPException:
             raise
-        except Exception as e:
+        except Exception as exc:
+            logger.exception("Error al actualizar el récord personal")
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=f"Error al actualizar el récord personal: {str(e)}",
-            )
+                detail="Error al actualizar el récord personal",
+            ) from exc
 
     async def delete_record(self, record_id: str, user_id: str) -> None:
         """
         Valida propiedad y elimina un récord personal existente del usuario autenticado.
         """
-        existing = await asyncio.to_thread(self.record_repo.get_by_id, record_id)
+        try:
+            existing = await asyncio.to_thread(self.record_repo.get_by_id, record_id)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            logger.exception("No se pudieron consultar los récords personales")
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="No se pudieron consultar los récords personales",
+            ) from exc
         if not existing or existing.user_id != user_id:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -166,18 +200,28 @@ class PersonalRecordService:
                 )
         except HTTPException:
             raise
-        except Exception as e:
+        except Exception as exc:
+            logger.exception("Error al eliminar el récord personal")
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=f"Error al eliminar el récord personal: {str(e)}",
-            )
+                detail="Error al eliminar el récord personal",
+            ) from exc
 
     async def get_progression_summary(self, user_id: str) -> List[ProgressionGroupResponse]:
         """
         Agrupa los récords del usuario por ejercicio y repeticiones,
         calculando el PR máximo, el peso anterior, la diferencia (delta) y el historial ordenado cronológicamente.
         """
-        models = await asyncio.to_thread(self.record_repo.list_by_user_id, user_id)
+        try:
+            models = await asyncio.to_thread(self.record_repo.list_by_user_id, user_id)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            logger.exception("No se pudieron consultar los récords personales")
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="No se pudieron consultar los récords personales",
+            ) from exc
         if not models:
             return []
 

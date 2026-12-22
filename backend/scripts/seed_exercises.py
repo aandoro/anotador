@@ -7,7 +7,6 @@ Uso:
 """
 
 import sys
-import os
 from pathlib import Path
 
 # Asegurar que el directorio raíz de backend esté en sys.path
@@ -15,7 +14,6 @@ backend_dir = Path(__file__).resolve().parent.parent
 if str(backend_dir) not in sys.path:
     sys.path.insert(0, str(backend_dir))
 
-from app.core.config import settings
 from app.repositories.exercise_repository import STANDARD_EXERCISES, ExerciseRepository
 from app.core.supabase import get_supabase_admin_client
 
@@ -28,11 +26,9 @@ def run_seeder():
     try:
         admin_client = get_supabase_admin_client()
     except Exception as e:
-        admin_client = None
-        print(f"[AVISO] No se pudo inicializar el cliente de Supabase: {e}")
+        print(f"[ERROR] No se pudo inicializar el cliente de Supabase: {e}")
         print("Asegúrate de configurar SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY en backend/.env")
-        if not settings.USE_MOCK_AUTH:
-            return
+        raise SystemExit(1)
 
     repo = ExerciseRepository(admin_client=admin_client)
     names = [ex["name"] for ex in STANDARD_EXERCISES]
@@ -43,6 +39,7 @@ def run_seeder():
         print(f"[ÉXITO] Catálogo sembrado correctamente. Total procesados: {count}")
     except Exception as e:
         print(f"[ERROR] Ocurrió un error al sembrar ejercicios: {e}")
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

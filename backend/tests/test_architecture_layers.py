@@ -1,8 +1,10 @@
+import io
 import pytest
 from fastapi import HTTPException
+from PIL import Image
 from app.models.user import ProfileModel, UserModel
 from app.utils.file_utils import (
-    resolve_and_validate_image_mime,
+    validate_and_sanitize_image,
     generate_storage_file_path,
     MAX_IMAGE_SIZE_BYTES,
 )
@@ -10,6 +12,13 @@ from app.services.auth_service import AuthService, get_auth_service
 from app.services.user_service import UserService, get_user_service
 from app.repositories.auth_repository import AuthRepository
 from app.repositories.user_repository import UserRepository
+
+
+def _make_image_bytes(fmt: str) -> bytes:
+    buf = io.BytesIO()
+    img = Image.new("RGB", (8, 8), color=(120, 40, 200))
+    img.save(buf, format=fmt)
+    return buf.getvalue()
 
 
 def test_models_profile_and_user_creation():
@@ -28,36 +37,34 @@ def test_models_profile_and_user_creation():
     assert user.profile.first_name == "Test"
 
 
-def test_file_utils_image_validation_valid_and_fallback():
-    """Verifica resolución correcta de MIME type y validación de tamaño."""
-    # MIME directo
-    mime = resolve_and_validate_image_mime("image/png", "avatar.png", b"fakebytes")
-    assert mime == "image/png"
-
-    # Fallback por extensión cuando content-type es octet-stream
-    fallback_mime = resolve_and_validate_image_mime(
-        "application/octet-stream", "foto.webp", b"fakebytes"
-    )
-    assert fallback_mime == "image/webp"
+def test_file_utils_image_validation_valid_formats():
+    """Verifica decodificación y re-codificación de imágenes reales PNG, WebP y JPEG."""
+    for fmt, expected_mime, expected_ext in (
+        ("PNG", "image/png", "png"),
+        ("WEBP", "image/webp", "webp"),
+        ("JPEG", "image/jpeg", "jpg"),
+    ):
+        sanitized, mime, ext = validate_and_sanitize_image(_make_image_bytes(fmt))
+        assert sanitized
+        assert mime == expected_mime
+        assert ext == expected_ext
 
 
 def test_file_utils_image_validation_invalid_type_and_oversize():
-    """Verifica rechazo con HTTPException 400 ante tipos no soportados o tamaño excesivo."""
-    # Tipo inválido (pdf)
+    """Verifica rechazo con HTTPException 400 ante bytes inválidos y 413 ante tamaño excesivo."""
     with pytest.raises(HTTPException) as exc_type:
-        resolve_and_validate_image_mime("application/pdf", "document.pdf", b"fakebytes")
+        validate_and_sanitize_image(b"fakebytes")
     assert exc_type.value.status_code == 400
 
-    # Tamaño excedido
     oversized_bytes = b"0" * (MAX_IMAGE_SIZE_BYTES + 1)
     with pytest.raises(HTTPException) as exc_size:
-        resolve_and_validate_image_mime("image/jpeg", "huge.jpg", oversized_bytes)
-    assert exc_size.value.status_code == 400
+        validate_and_sanitize_image(oversized_bytes)
+    assert exc_size.value.status_code == 413
 
 
 def test_file_utils_storage_path_generation():
-    """Verifica que la ruta generada contenga el user_id y preserve extensión."""
-    path = generate_storage_file_path("user-abc-123", "perfil.png")
+    """Verifica que la ruta generada contenga el user_id y preserve extensión validada."""
+    path = generate_storage_file_path("user-abc-123", "png")
     assert path.startswith("user-abc-123/")
     assert path.endswith(".png")
 

@@ -19,22 +19,43 @@ def verify_supabase_jwt(token: str) -> Dict[str, Any]:
     utilizando SUPABASE_JWT_SECRET con algoritmo HS256.
     """
     if not settings.SUPABASE_JWT_SECRET:
+        logger.error("SUPABASE_JWT_SECRET no está configurado")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="SUPABASE_JWT_SECRET no configurado en el servidor",
+            detail="Configuración de autenticación del servidor incompleta",
         )
+
+    expected_issuer = (
+        f"{settings.SUPABASE_URL.rstrip('/')}/auth/v1"
+        if settings.SUPABASE_URL.strip()
+        else None
+    )
+    if settings.ENVIRONMENT.strip().lower() == "production" and not expected_issuer:
+        logger.error("SUPABASE_URL no está configurado en producción")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Configuración de autenticación del servidor incompleta",
+        )
+
+    decode_kwargs: Dict[str, Any] = {
+        "algorithms": ["HS256"],
+        "audience": "authenticated",
+        "options": {"require": ["exp", "sub"]},
+    }
+    if expected_issuer is not None:
+        decode_kwargs["issuer"] = expected_issuer
+
     try:
         payload = jwt.decode(
             token,
             settings.SUPABASE_JWT_SECRET,
-            algorithms=["HS256"],
-            options={"verify_aud": False},
+            **decode_kwargs,
         )
         user_id = payload.get("sub")
-        if not user_id:
+        if not isinstance(user_id, str) or not user_id.strip():
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Token inválido: falta identificador de usuario (sub)",
+                detail="Token inválido",
                 headers={"WWW-Authenticate": "Bearer"},
             )
         return payload
@@ -45,9 +66,10 @@ def verify_supabase_jwt(token: str) -> Dict[str, Any]:
             headers={"WWW-Authenticate": "Bearer"},
         )
     except PyJWTError as e:
+        logger.warning("Validación JWT fallida: %s", type(e).__name__)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=f"Token inválido: {str(e)}",
+            detail="Token inválido",
             headers={"WWW-Authenticate": "Bearer"},
         )
 

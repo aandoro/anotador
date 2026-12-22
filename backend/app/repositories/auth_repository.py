@@ -1,5 +1,5 @@
-from typing import Dict, Any, Optional
-from app.core.supabase import supabase_client, get_supabase_client
+from typing import Dict, Any, Optional, Callable
+from app.core.supabase import create_ephemeral_supabase_client
 
 
 class AuthRepository:
@@ -8,18 +8,21 @@ class AuthRepository:
     Única capa autorizada para invocar el cliente de Supabase Auth.
     """
 
-    def __init__(self, client=None):
+    def __init__(self, client=None, client_factory: Optional[Callable[[], Any]] = None):
         self._client = client
+        self._client_factory = client_factory
 
-    @property
-    def client(self):
-        return self._client or supabase_client or get_supabase_client()
+    def _new_auth_client(self):
+        if self._client is not None:
+            return self._client
+        factory = self._client_factory or create_ephemeral_supabase_client
+        return factory()
 
     def sign_up(self, email: str, password: str, data: Dict[str, Any]):
         """Registra un nuevo usuario en Supabase Auth."""
         from app.core.config import settings
 
-        return self.client.auth.sign_up({
+        return self._new_auth_client().auth.sign_up({
             "email": email,
             "password": password,
             "options": {
@@ -34,29 +37,34 @@ class AuthRepository:
 
     def sign_in_with_password(self, email: str, password: str):
         """Inicia sesión con email y contraseña en Supabase Auth."""
-        return self.client.auth.sign_in_with_password({
+        return self._new_auth_client().auth.sign_in_with_password({
             "email": email,
             "password": password,
         })
 
     def refresh_session(self, refresh_token: str):
         """Renueva la sesión activa utilizando el refresh token en Supabase Auth."""
-        return self.client.auth.refresh_session(refresh_token)
+        return self._new_auth_client().auth.refresh_session(refresh_token)
 
     def reset_password_for_email(self, email: str, redirect_to: str):
         """Envía correo de recuperación de contraseña."""
-        return self.client.auth.reset_password_for_email(
+        return self._new_auth_client().auth.reset_password_for_email(
             email,
             {"redirect_to": redirect_to},
         )
 
-    def verify_otp(self, token: str, otp_type: str = "recovery"):
-        """Verifica token OTP de recuperación o confirmación."""
-        return self.client.auth.verify_otp({"token": token, "type": otp_type})
-
-    def update_user(self, attributes: Dict[str, Any]):
-        """Actualiza atributos del usuario actualmente autenticado (ej. password)."""
-        return self.client.auth.update_user(attributes)
+    def reset_password_with_otp(
+        self,
+        token: str,
+        new_password: str,
+        otp_type: str = "recovery",
+    ) -> None:
+        """Verifica el OTP y actualiza la contraseña sobre una única sesión efímera."""
+        client = self._new_auth_client()
+        verify_res = client.auth.verify_otp({"token": token, "type": otp_type})
+        if not verify_res or not getattr(verify_res, "session", None):
+            raise ValueError("Token inválido o expirado")
+        client.auth.update_user({"password": new_password})
 
     def generate_email_action_link(
         self,
