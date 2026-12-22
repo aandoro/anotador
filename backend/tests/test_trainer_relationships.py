@@ -7,14 +7,13 @@ from urllib.parse import parse_qs
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
-from pydantic import ValidationError
 
 from app.core.config import settings
 from app.core.security import get_current_user
 from app.main import app
 from app.models.user import ProfileModel
 from app.schemas.auth import UserRegisterRequest
-from app.schemas.trainer import AthleteDetailResponse, InvitationCreateRequest, UnlinkRequestResponse
+from app.schemas.trainer import AthleteDetailResponse, UnlinkRequestResponse
 from app.schemas.user import UserProfileResponse
 from app.services.auth_service import AuthService, REGISTRATION_PENDING_MESSAGE
 from app.services.trainer_service import TrainerService, get_trainer_service
@@ -107,8 +106,6 @@ class MemoryTrainerRepository:
             "profile_image_url": None,
         }
         self.active = set()
-        self.pending = set()
-        self.invites = {}
         self.unlink_requests = {}
         self.relationship = {
             "id": "rel-1",
@@ -118,26 +115,6 @@ class MemoryTrainerRepository:
             "created_at": datetime.now(timezone.utc),
             "ended_at": None,
         }
-
-    def find_athlete_by_email(self, email):
-        return self.profile if self.profile["email"] == email else None
-
-    def search_athletes_by_name(self, query):
-        query = query.lower()
-        return [
-            self.profile
-        ] if query in self.profile["first_name"].lower() or query in self.profile["last_name"].lower() else []
-
-    def available_athletes(self, profiles):
-        return [
-            profile
-            for profile in profiles
-            if profile["id"] not in self.active
-            and profile["email"] not in self.pending
-        ]
-
-    def has_active_relationship(self, athlete_id):
-        return athlete_id in self.active
 
     def has_coach_relationship(self, coach_id, athlete_id):
         return (
@@ -151,32 +128,6 @@ class MemoryTrainerRepository:
         if code != "MIO-ABCD1234" or athlete_id in self.active:
             raise ValueError("invalid code or already linked")
         self.active.add(athlete_id)
-        return {**self.relationship, "athlete_id": athlete_id}
-
-    def has_pending_invitation(self, email):
-        return email in self.pending
-
-    def create_invitation(self, row):
-        self.invites[row["token_hash"]] = row
-        self.pending.add(row["email_normalized"])
-        return row
-
-    def cancel_invitation(self, token_hash):
-        row = self.invites.pop(token_hash, None)
-        if row:
-            self.pending.discard(row["email_normalized"])
-
-    def accept_invitation(self, token_hash, athlete_id, email):
-        row = self.invites.get(token_hash)
-        if not row or row["email_normalized"] != email:
-            raise ValueError("invalid")
-        if row["status"] == "accepted" and row.get("accepted_athlete_id") == athlete_id:
-            return self.relationship
-        if athlete_id in self.active:
-            raise ValueError("already linked")
-        self.active.add(athlete_id)
-        row["status"] = "accepted"
-        row["accepted_athlete_id"] = athlete_id
         return {**self.relationship, "athlete_id": athlete_id}
 
     def list_relationships(self, _user_id, _role):
@@ -263,33 +214,8 @@ def action_token(link):
     return parse_qs(link.split("?", 1)[1])["relationship_token"][0]
 
 
-def test_search_by_name_returns_only_available_athletes(monkeypatch):
+def test_unrelated_athlete_detail_is_denied(monkeypatch):
     service = make_service(monkeypatch)
-    result = asyncio.run(service.search(user(), "ari"))
-    assert result["athletes"][0]["first_name"] == "Ari"
-    assert "email" not in result["athletes"][0]
-
-    with pytest.raises(HTTPException) as exc:
-        asyncio.run(service.search(user(), "ar"))
-    assert exc.value.status_code == 422
-
-    repo = service.repository
-    repo.active.add("athlete-1")
-    unavailable = asyncio.run(service.search(user(), "ari"))
-    assert unavailable["athletes"] == []
-
-    repo.active.clear()
-    repo.pending.add("athlete@example.com")
-    pending = asyncio.run(service.search(user(), "athlete"))
-    assert pending["athletes"] == []
-
-
-def test_nontrainer_search_and_unrelated_athlete_detail_are_denied(monkeypatch):
-    service = make_service(monkeypatch)
-    with pytest.raises(HTTPException) as exc:
-        asyncio.run(service.search(user("athlete"), "athlete@example.com"))
-    assert exc.value.status_code == 403
-
     service.repository.active.add("athlete-1")
     with pytest.raises(HTTPException) as exc:
         asyncio.run(service.get_athlete_detail(user(user_id="trainer-2"), "athlete-1"))
@@ -306,76 +232,6 @@ def test_athlete_can_link_by_code_and_other_roles_are_denied(monkeypatch):
     with pytest.raises(HTTPException) as exc:
         asyncio.run(service.link_by_code(user(), "MIO-ABCD1234"))
     assert exc.value.status_code == 403
-
-
-def test_invitation_token_is_hashed_and_acceptance_requires_verified_exact_email(monkeypatch):
-    service = make_service(monkeypatch)
-    emails = []
-    monkeypatch.setattr(
-        "app.services.trainer_service.send_action_email",
-        lambda *args: emails.append(args),
-    )
-    result = asyncio.run(service.invite(user(), "athlete@example.com"))
-    assert "Resend aceptó" in result["message"]
-    assert len(service.repository.invites) == 1
-    token_hash = next(iter(service.repository.invites))
-    assert len(token_hash) == 64
-
-    with pytest.raises(HTTPException) as exc:
-        asyncio.run(service.accept_invitation(user("athlete", "athlete@example.com", "athlete-1", False), "x" * 64))
-    assert exc.value.status_code == 403
-
-    raw_token = action_token(emails[0][3])
-    assert "relationship_flow=invite" in emails[0][3]
-    assert service._hash_token(raw_token) == token_hash
-
-    with pytest.raises(HTTPException) as exc:
-        asyncio.run(service.accept_invitation(user("athlete", "other@example.com", "athlete-1"), raw_token))
-    assert exc.value.status_code == 409
-    accepted = asyncio.run(
-        service.accept_invitation(user("athlete", "athlete@example.com", "athlete-1"), raw_token)
-    )
-    assert accepted.athlete_id == "athlete-1"
-    repeated = asyncio.run(
-        service.accept_invitation(user("athlete", "athlete@example.com", "athlete-1"), raw_token)
-    )
-    assert repeated.id == accepted.id
-
-
-def test_invitation_can_target_selected_athlete_without_exposing_email(monkeypatch):
-    service = make_service(monkeypatch)
-    emails = []
-    monkeypatch.setattr(
-        "app.services.trainer_service.send_action_email",
-        lambda *args: emails.append(args),
-    )
-    result = asyncio.run(
-        service.invite(user(), athlete_id="athlete-1")
-    )
-    assert "aceptó" in result["message"]
-    assert emails[0][0] == "athlete@example.com"
-    assert InvitationCreateRequest(athlete_id="athlete-1").athlete_id == "athlete-1"
-    assert str(InvitationCreateRequest(email="new@example.com").email) == "new@example.com"
-    with pytest.raises(ValidationError):
-        InvitationCreateRequest()
-    with pytest.raises(ValidationError):
-        InvitationCreateRequest(email="new@example.com", athlete_id="athlete-1")
-
-
-def test_failed_resend_delivery_returns_503_and_cancels_pending_invitation(monkeypatch):
-    service = make_service(monkeypatch)
-
-    def fail_delivery(*_args):
-        raise RuntimeError("Resend API timeout")
-
-    monkeypatch.setattr("app.services.trainer_service.send_action_email", fail_delivery)
-
-    with pytest.raises(HTTPException) as exc:
-        asyncio.run(service.invite(user(), "athlete@example.com"))
-
-    assert exc.value.status_code == 503
-    assert service.repository.invites == {}
-    assert "athlete@example.com" not in service.repository.pending
 
 
 def test_unlink_requires_other_party_and_admin_override_is_immediate(monkeypatch):

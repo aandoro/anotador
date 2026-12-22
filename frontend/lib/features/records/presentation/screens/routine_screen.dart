@@ -1,25 +1,32 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../../../core/constants/api_endpoints.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/widgets/routine_exercise_editor.dart';
 import '../../../../core/widgets/routine_table.dart';
+import '../../../trainer/data/datasources/trainer_remote_datasource.dart';
+import '../../../trainer/domain/entities/trainer_entities.dart';
 import '../providers/records_provider.dart';
 
 class RoutineScreen extends StatefulWidget {
-  const RoutineScreen({super.key});
+  final TrainerRemoteDataSource? dataSource;
+
+  const RoutineScreen({super.key, this.dataSource});
 
   @override
   State<RoutineScreen> createState() => _RoutineScreenState();
 }
 
 class _RoutineScreenState extends State<RoutineScreen> {
-  Map<String, dynamic>? _routine;
+  RoutineVersion? _routine;
   String? _error;
   bool _loading = true;
   bool _submitting = false;
+
+  TrainerRemoteDataSource _dataSource() =>
+      widget.dataSource ??
+      TrainerRemoteDataSourceImpl(apiClient: context.read<ApiClient>());
 
   @override
   void initState() {
@@ -29,8 +36,7 @@ class _RoutineScreenState extends State<RoutineScreen> {
 
   Future<void> _load() async {
     try {
-      final result = await context.read<ApiClient>().get(ApiEndpoints.activeRoutine)
-          as Map<String, dynamic>?;
+      final result = await _dataSource().getActiveRoutine();
       if (!mounted) return;
       setState(() {
         _routine = result;
@@ -44,50 +50,6 @@ class _RoutineScreenState extends State<RoutineScreen> {
         _loading = false;
       });
     }
-  }
-
-  bool _isExerciseReadyToComplete(Map<String, dynamic> exercise) {
-    final rawDetails = exercise['set_details'] as List<dynamic>?;
-    final List<Map<String, dynamic>> sets;
-    if (rawDetails != null && rawDetails.isNotEmpty) {
-      sets = rawDetails
-          .map((item) => Map<String, dynamic>.from(item as Map))
-          .toList();
-    } else {
-      final count = exercise['sets'] as int? ?? 0;
-      if (count < 1) return false;
-      sets = List.generate(
-        count,
-        (_) => {
-          'weight_kg': exercise['weight_kg'],
-          'repetitions': exercise['repetitions'],
-          'rir_rpe': exercise['rir_rpe'],
-        },
-      );
-    }
-    if (sets.isEmpty) return false;
-    for (final set in sets) {
-      final weight = set['weight_kg'];
-      if (weight is! num || !weight.isFinite || weight < 0) return false;
-
-      final reps = set['repetitions'];
-      if (reps is int) {
-        if (reps < 1) return false;
-      } else if (reps is num) {
-        if (!reps.isFinite || reps != reps.toInt() || reps < 1) return false;
-      } else if (reps is String) {
-        final trimmed = reps.trim();
-        if (!RegExp(r'^\d+$').hasMatch(trimmed)) return false;
-        final parsed = int.tryParse(trimmed);
-        if (parsed == null || parsed < 1) return false;
-      } else {
-        return false;
-      }
-
-      final rpe = set['rir_rpe'];
-      if (rpe is! num || !rpe.isFinite || rpe < 1 || rpe > 10) return false;
-    }
-    return true;
   }
 
   Future<void> _refreshRecordsIfAvailable() async {
@@ -105,36 +67,27 @@ class _RoutineScreenState extends State<RoutineScreen> {
     bool markCompleted = false,
   }) async {
     if (_submitting) return;
-    final versionId = _routine?['id'];
-    final exercises = (_routine?['exercises'] as List<dynamic>? ?? const [])
-        .map((item) => Map<String, dynamic>.from(item as Map))
-        .toList();
+    final routine = _routine;
+    final versionId = routine?.id;
+    final exercises = routine?.exercises ?? const [];
     if (versionId == null || index < 0 || index >= exercises.length) return;
     final exercise = exercises[index];
-    final exerciseId = exercise['id'];
+    final exerciseId = exercise.id;
     if (exerciseId == null) return;
-    final wasCompleted =
-        exercise['is_completed'] == true || exercise['completed_at'] != null;
+    final wasCompleted = exercise.effectivelyCompleted;
 
-    final saved = await showDialog<Map<String, dynamic>>(
+    final saved = await showDialog<RoutineExercise>(
       context: context,
-      builder: (_) => RoutineExerciseEditor(
+      builder: (_) => RoutineExerciseEditor.typed(
         exercise: exercise,
         setsOnly: true,
         completing: markCompleted,
         onApply: (edited) async {
-          await context.read<ApiClient>().put(
-            ApiEndpoints.activeRoutineSets,
-            body: {
-              'expected_version_id': versionId,
-              'exercises': [
-                {
-                  'exercise_id': exerciseId,
-                  'set_details': edited['set_details'],
-                  if (markCompleted) 'completed': true,
-                },
-              ],
-            },
+          await _dataSource().updateActiveRoutineSets(
+            expectedVersionId: versionId,
+            exerciseId: exerciseId,
+            setDetails: edited.setDetails,
+            completed: markCompleted ? true : null,
           );
         },
       ),
@@ -165,35 +118,26 @@ class _RoutineScreenState extends State<RoutineScreen> {
 
   Future<void> _toggleExerciseComplete(int index) async {
     if (_submitting) return;
-    final versionId = _routine?['id'];
-    final exercises = (_routine?['exercises'] as List<dynamic>? ?? const [])
-        .map((item) => Map<String, dynamic>.from(item as Map))
-        .toList();
+    final routine = _routine;
+    final versionId = routine?.id;
+    final exercises = routine?.exercises ?? const [];
     if (versionId == null || index < 0 || index >= exercises.length) return;
     final exercise = exercises[index];
-    final exerciseId = exercise['id'];
+    final exerciseId = exercise.id;
     if (exerciseId == null) return;
-    final isCompleted =
-        exercise['is_completed'] == true || exercise['completed_at'] != null;
+    final isCompleted = exercise.effectivelyCompleted;
 
-    if (!isCompleted && !_isExerciseReadyToComplete(exercise)) {
+    if (!isCompleted && !exercise.isReadyToComplete) {
       await _editExerciseSets(index, markCompleted: true);
       return;
     }
 
     setState(() => _submitting = true);
     try {
-      await context.read<ApiClient>().put(
-        ApiEndpoints.activeRoutineSets,
-        body: {
-          'expected_version_id': versionId,
-          'exercises': [
-            {
-              'exercise_id': exerciseId,
-              'completed': !isCompleted,
-            },
-          ],
-        },
+      await _dataSource().updateActiveRoutineSets(
+        expectedVersionId: versionId,
+        exerciseId: exerciseId,
+        completed: !isCompleted,
       );
       await _load();
       await _refreshRecordsIfAvailable();
@@ -233,11 +177,10 @@ class _RoutineScreenState extends State<RoutineScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final exercises = (_routine?['exercises'] as List<dynamic>? ?? const [])
-        .map((item) => Map<String, dynamic>.from(item as Map))
-        .toList();
+    final routine = _routine;
+    final exercises = routine?.exercises ?? const [];
     final canEditSets =
-        _routine?['id'] != null && exercises.every((e) => e['id'] != null);
+        routine?.id != null && exercises.every((exercise) => exercise.id != null);
 
     return Scaffold(
       appBar: AppBar(
@@ -259,7 +202,7 @@ class _RoutineScreenState extends State<RoutineScreen> {
                   : ListView(
                       padding: const EdgeInsets.all(16),
                       children: [
-                        RoutineTable(
+                        RoutineTable.typed(
                           exercises: exercises,
                           onEdit: canEditSets
                               ? (index) => _editExerciseSets(index)

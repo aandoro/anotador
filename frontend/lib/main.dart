@@ -11,7 +11,6 @@ import 'features/auth/data/datasources/auth_local_datasource.dart';
 import 'features/auth/data/datasources/auth_remote_datasource.dart';
 import 'features/auth/data/repositories/auth_repository.dart';
 import 'features/auth/presentation/providers/auth_provider.dart';
-import 'features/auth/presentation/screens/complete_invite_screen.dart';
 import 'features/auth/presentation/screens/forgot_password_screen.dart';
 import 'features/auth/presentation/screens/login_screen.dart';
 import 'features/auth/presentation/screens/reset_password_screen.dart';
@@ -106,11 +105,9 @@ class AuthWrapper extends StatefulWidget {
 }
 
 class _AuthWrapperState extends State<AuthWrapper> {
-  bool _inviteSetupComplete = false;
   late final Uri _callbackUri;
   late bool _recoveryFlow;
   String? _recoveryErrorMessage;
-  late bool _newInviteFlow;
 
   @override
   void initState() {
@@ -121,9 +118,6 @@ class _AuthWrapperState extends State<AuthWrapper> {
         _callbackUri.queryParameters['auth_flow'] == 'recovery' ||
         fragment['type'] == 'recovery';
     _recoveryErrorMessage = recoveryLinkErrorMessage(_callbackUri);
-    _newInviteFlow =
-        _callbackUri.queryParameters['relationship_flow'] == 'invite' &&
-            fragment['type'] == 'invite';
 
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
@@ -180,20 +174,6 @@ class _AuthWrapperState extends State<AuthWrapper> {
     if (status == AuthStatus.authenticated) {
       if (_recoveryFlow) {
         return const ResetPasswordScreen(sessionRecovery: true);
-      }
-      if (_newInviteFlow && !_inviteSetupComplete) {
-        return CompleteInviteScreen(
-          onCompleted: () {
-            setState(() {
-              _inviteSetupComplete = true;
-              _newInviteFlow = false;
-            });
-            BrowserUrlCleaner.scrubCurrentUrl(
-              currentUri: _callbackUri,
-              removeFlowParams: true,
-            );
-          },
-        );
       }
       return const AppShell();
     }

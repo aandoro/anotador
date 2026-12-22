@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 
+import '../../features/trainer/data/models/trainer_models.dart';
+import '../../features/trainer/domain/entities/trainer_entities.dart';
 import '../constants/app_colors.dart';
 
 class RoutineTable extends StatefulWidget {
-  final List<Map<String, dynamic>> exercises;
+  final List<Map<String, dynamic>>? _legacyExercises;
+  final List<RoutineExercise>? _typedExercises;
   final ValueChanged<int>? onEdit;
   final ValueChanged<int>? onRemove;
   final ValueChanged<int>? onToggleComplete;
@@ -15,7 +18,7 @@ class RoutineTable extends StatefulWidget {
 
   const RoutineTable({
     super.key,
-    required this.exercises,
+    required List<Map<String, dynamic>> exercises,
     this.onEdit,
     this.onRemove,
     this.onToggleComplete,
@@ -24,13 +27,35 @@ class RoutineTable extends StatefulWidget {
     this.title = 'Rutina activa',
     this.onWeekChanged,
     this.editTooltip = 'Editar ejercicio',
-  });
+  })  : _legacyExercises = exercises,
+        _typedExercises = null;
+
+  const RoutineTable.typed({
+    super.key,
+    required List<RoutineExercise> exercises,
+    this.onEdit,
+    this.onRemove,
+    this.onToggleComplete,
+    this.busy = false,
+    this.showHeader = true,
+    this.title = 'Rutina activa',
+    this.onWeekChanged,
+    this.editTooltip = 'Editar ejercicio',
+  })  : _typedExercises = exercises,
+        _legacyExercises = null;
+
+  List<RoutineExercise> get _resolvedExercises =>
+      _typedExercises ??
+      _legacyExercises!.map(RoutineExerciseModel.fromJson).toList();
 
   static List<int> availableWeeksOf(List<Map<String, dynamic>> exercises) {
-    final weeks = exercises
-        .map((exercise) => exercise['week_number'] as int? ?? 1)
-        .toSet()
-        .toList()
+    return availableWeeksOfModels(
+      exercises.map(RoutineExerciseModel.fromJson).toList(),
+    );
+  }
+
+  static List<int> availableWeeksOfModels(List<RoutineExercise> exercises) {
+    final weeks = exercises.map((exercise) => exercise.weekNumber).toSet().toList()
       ..sort();
     return weeks;
   }
@@ -41,7 +66,7 @@ class RoutineTable extends StatefulWidget {
 
 class _IndexedExercise {
   final int originalIndex;
-  final Map<String, dynamic> exercise;
+  final RoutineExercise exercise;
 
   const _IndexedExercise(this.originalIndex, this.exercise);
 }
@@ -64,36 +89,37 @@ class _RoutineTableState extends State<RoutineTable> {
   int _selectedWeek = 1;
   final Set<String> _expandedSessions = <String>{};
   final Set<int> _initializedWeeks = <int>{};
+  late List<RoutineExercise> _exercises;
 
   @override
   void initState() {
     super.initState();
+    _exercises = widget._resolvedExercises;
     _syncState();
   }
 
   @override
   void didUpdateWidget(covariant RoutineTable oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _exercises = widget._resolvedExercises;
     _syncState();
   }
 
   void _syncState() {
-    if (widget.exercises.isEmpty) {
+    if (_exercises.isEmpty) {
       _expandedSessions.clear();
       _initializedWeeks.clear();
       return;
     }
 
-    final availableWeeks = RoutineTable.availableWeeksOf(widget.exercises);
+    final availableWeeks = RoutineTable.availableWeeksOfModels(_exercises);
     if (!availableWeeks.contains(_selectedWeek)) {
       _selectedWeek = availableWeeks.first;
     }
 
-    final validSessionKeys = widget.exercises.map((exercise) {
-      final weekNumber = exercise['week_number'] as int? ?? 1;
-      final dayNumber = exercise['day_number'] as int? ?? 1;
-      return '${weekNumber}_$dayNumber';
-    }).toSet();
+    final validSessionKeys = _exercises
+        .map((exercise) => '${exercise.weekNumber}_${exercise.dayNumber}')
+        .toSet();
 
     final hadExpandedInCurrentWeek =
         _expandedSessions.any((key) => key.startsWith('${_selectedWeek}_'));
@@ -112,12 +138,10 @@ class _RoutineTableState extends State<RoutineTable> {
 
   void _expandFirstSessionOfWeek(int week) {
     int? minDay;
-    for (final exercise in widget.exercises) {
-      final weekNumber = exercise['week_number'] as int? ?? 1;
-      if (weekNumber != week) continue;
-      final dayNumber = exercise['day_number'] as int? ?? 1;
-      if (minDay == null || dayNumber < minDay) {
-        minDay = dayNumber;
+    for (final exercise in _exercises) {
+      if (exercise.weekNumber != week) continue;
+      if (minDay == null || exercise.dayNumber < minDay) {
+        minDay = exercise.dayNumber;
       }
     }
     if (minDay != null) {
@@ -147,32 +171,32 @@ class _RoutineTableState extends State<RoutineTable> {
   }
 
   List<_SessionGroup> _groupsForWeek(int week) {
-    final indexed = widget.exercises
+    final indexed = _exercises
         .asMap()
         .entries
         .map((entry) => _IndexedExercise(entry.key, entry.value))
-        .where((item) => (item.exercise['week_number'] as int? ?? 1) == week);
+        .where((item) => item.exercise.weekNumber == week);
 
     final grouped = <int, List<_IndexedExercise>>{};
     for (final item in indexed) {
-      final dayNumber = item.exercise['day_number'] as int? ?? 1;
-      grouped.putIfAbsent(dayNumber, () => <_IndexedExercise>[]).add(item);
+      grouped
+          .putIfAbsent(item.exercise.dayNumber, () => <_IndexedExercise>[])
+          .add(item);
     }
 
     final sortedDays = grouped.keys.toList()..sort();
     return sortedDays.map((dayNumber) {
       final items = grouped[dayNumber]!
         ..sort((a, b) {
-          final orderA = a.exercise['sort_order'] as int? ?? 1;
-          final orderB = b.exercise['sort_order'] as int? ?? 1;
-          final orderCompare = orderA.compareTo(orderB);
+          final orderCompare =
+              a.exercise.effectiveSortOrder.compareTo(b.exercise.effectiveSortOrder);
           if (orderCompare != 0) return orderCompare;
           return a.originalIndex.compareTo(b.originalIndex);
         });
 
       var sessionName = '';
       for (final item in items) {
-        final day = (item.exercise['day'] as String?)?.trim() ?? '';
+        final day = item.exercise.day.trim();
         if (day.isNotEmpty) {
           sessionName = day;
           break;
@@ -183,23 +207,7 @@ class _RoutineTableState extends State<RoutineTable> {
     }).toList();
   }
 
-  List<Map<String, dynamic>> _sets(Map<String, dynamic> exercise) {
-    final details = (exercise['set_details'] as List<dynamic>? ?? const [])
-        .cast<Map<String, dynamic>>();
-    if (details.isNotEmpty) return details;
-    final count = exercise['sets'] as int? ?? 0;
-    return List.generate(
-      count,
-      (index) => {
-        'set_number': index + 1,
-        'weight_kg': exercise['weight_kg'],
-        'repetitions': exercise['repetitions'],
-        'rir_rpe': exercise['rir_rpe'],
-      },
-    );
-  }
-
-  String _formatNumber(dynamic value) {
+  String _formatNumber(Object? value) {
     if (value == null) return '—';
     if (value is int) return '$value';
     if (value is num) {
@@ -238,11 +246,7 @@ class _RoutineTableState extends State<RoutineTable> {
         ? 'Día ${group.dayNumber} · ${group.sessionName}'
         : 'Día ${group.dayNumber}';
     final completedCount = group.items
-        .where(
-          (item) =>
-              item.exercise['is_completed'] == true ||
-              item.exercise['completed_at'] != null,
-        )
+        .where((item) => item.exercise.effectivelyCompleted)
         .length;
     final exerciseCountLabel = group.items.length == 1
         ? '1 ejercicio'
@@ -253,7 +257,7 @@ class _RoutineTableState extends State<RoutineTable> {
     final setCount = group.items.fold<int>(
       0,
       (maxCount, item) {
-        final count = _sets(item.exercise).length;
+        final count = item.exercise.effectiveSets.length;
         return count > maxCount ? count : maxCount;
       },
     );
@@ -373,9 +377,8 @@ class _RoutineTableState extends State<RoutineTable> {
                 ],
                 rows: group.items.map((item) {
                   final exercise = item.exercise;
-                  final sets = _sets(exercise);
-                  final isCompleted = exercise['is_completed'] == true ||
-                      exercise['completed_at'] != null;
+                  final sets = exercise.effectiveSets;
+                  final isCompleted = exercise.effectivelyCompleted;
                   return DataRow(
                     cells: [
                       widget.onToggleComplete != null
@@ -419,10 +422,10 @@ class _RoutineTableState extends State<RoutineTable> {
                                 ),
                               ),
                             ),
-                      DataCell(Text('${exercise['sort_order'] ?? ''}')),
+                      DataCell(Text('${exercise.sortOrder ?? ''}')),
                       DataCell(
                         _textCell(
-                          exercise['exercise_name'] as String?,
+                          exercise.exerciseName,
                           width: 240,
                         ),
                       ),
@@ -431,18 +434,18 @@ class _RoutineTableState extends State<RoutineTable> {
                           return const DataCell(Text('—'));
                         }
                         final set = sets[index];
-                        final rawWeight = set['weight_kg'];
-                        final weight =
-                            rawWeight == null ? '—' : _formatNumber(rawWeight);
-                        final rawReps = set['repetitions'];
+                        final weight = set.weightKg == null
+                            ? '—'
+                            : _formatNumber(set.weightKg);
+                        final rawReps = set.repetitions;
                         final repetitions = rawReps == null
                             ? '—'
                             : (rawReps is String
                                 ? rawReps
                                 : _formatNumber(rawReps));
-                        final rawRpe = set['rir_rpe'];
-                        final rpe =
-                            rawRpe == null ? null : _formatNumber(rawRpe);
+                        final rpe = set.rirRpe == null
+                            ? null
+                            : _formatNumber(set.rirRpe);
                         return DataCell(
                           Text(
                             '$weight · $repetitions'
@@ -450,7 +453,7 @@ class _RoutineTableState extends State<RoutineTable> {
                           ),
                         );
                       }),
-                      DataCell(_textCell(exercise['notes'] as String?)),
+                      DataCell(_textCell(exercise.notes)),
                       if (widget.onEdit != null || widget.onRemove != null)
                         DataCell(
                           Row(
@@ -490,13 +493,13 @@ class _RoutineTableState extends State<RoutineTable> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.exercises.isEmpty) {
+    if (_exercises.isEmpty) {
       return widget.showHeader
           ? Text(widget.title, style: Theme.of(context).textTheme.titleLarge)
           : const SizedBox.shrink();
     }
 
-    final availableWeeks = RoutineTable.availableWeeksOf(widget.exercises);
+    final availableWeeks = RoutineTable.availableWeeksOfModels(_exercises);
     final groups = _groupsForWeek(_selectedWeek);
 
     return Column(
