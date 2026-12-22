@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../providers/auth_provider.dart';
+import '../utils/password_validator.dart';
 import 'login_screen.dart';
 
 class ResetPasswordScreen extends StatefulWidget {
@@ -151,7 +152,9 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
                         controller: _passwordController,
                         obscureText: _obscurePassword,
                         decoration: InputDecoration(
-                          labelText: 'Nueva Contraseña (mínimo 8 caracteres)',
+                          labelText: 'Nueva Contraseña',
+                          helperText: passwordPolicyHint,
+                          helperMaxLines: 2,
                           prefixIcon: const Icon(Icons.lock_outline),
                           border: const OutlineInputBorder(
                             borderRadius: BorderRadius.all(Radius.circular(12)),
@@ -165,15 +168,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
                             },
                           ),
                         ),
-                        validator: (value) {
-                          if (value == null || value.isEmpty) {
-                            return 'Ingresa una nueva contraseña';
-                          }
-                          if (value.length < 8) {
-                            return 'La contraseña debe tener al menos 8 caracteres';
-                          }
-                          return null;
-                        },
+                        validator: validateStrongPassword,
                       ),
                       const SizedBox(height: 16),
 

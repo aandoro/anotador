@@ -15,7 +15,14 @@ from app.repositories.personal_record_repository import (
 )
 from app.repositories.trainer_repository import TrainerRepository, get_trainer_repository
 from app.repositories.routine_repository import RoutineRepository, get_routine_repository
-from app.schemas.trainer import AthleteSummary, RelationshipResponse
+from app.schemas.personal_record import PersonalRecordResponse
+from app.schemas.routine import RoutineVersionResponse
+from app.schemas.trainer import (
+    AthleteDetailResponse,
+    AthleteSummary,
+    RelationshipResponse,
+    UnlinkRequestResponse,
+)
 from app.schemas.user import UserProfileResponse
 from app.utils.email_sender import send_action_email
 
@@ -200,48 +207,60 @@ class TrainerService:
         relationships = await asyncio.to_thread(
             self.repository.list_relationships, user.id, user.role
         )
+        if not relationships:
+            return []
+        other_ids = [
+            relation["athlete_id"] if user.role == "coach" else relation["trainer_id"]
+            for relation in relationships
+        ]
+        rel_ids = [relation["id"] for relation in relationships]
+        profiles_by_id, pending_unlink_ids = await asyncio.gather(
+            asyncio.to_thread(self.repository.get_profiles_by_ids, other_ids),
+            asyncio.to_thread(self.repository.pending_unlink_relationship_ids, rel_ids),
+        )
         response = []
-        for relation in relationships:
-            other_id = relation["athlete_id"] if user.role == "coach" else relation["trainer_id"]
-            profile = await asyncio.to_thread(self.repository.get_profile, other_id)
+        for relation, other_id in zip(relationships, other_ids):
+            profile = profiles_by_id.get(other_id)
             if profile:
-                response.append({
-                    **AthleteSummary(
+                response.append(
+                    AthleteSummary(
                         id=profile["id"],
                         first_name=profile["first_name"],
                         last_name=profile["last_name"],
                         profile_image_url=profile.get("profile_image_url"),
                         relationship_id=relation["id"],
-                    ).model_dump(),
-                    "unlink_pending": await asyncio.to_thread(
-                        self.repository.has_pending_unlink, relation["id"]
-                    ) if hasattr(self.repository, "has_pending_unlink") else False,
-                })
+                        unlink_pending=relation["id"] in pending_unlink_ids,
+                    )
+                )
         return response
 
     async def get_athlete_detail(self, user: UserProfileResponse, athlete_id: str):
         self._require_role(user, "coach")
-        if not await asyncio.to_thread(self.repository.has_active_relationship, athlete_id):
-            raise HTTPException(status_code=404, detail="Atleta no encontrado")
-        relationships = await asyncio.to_thread(self.repository.list_relationships, user.id, "coach")
-        if not any(item["athlete_id"] == athlete_id for item in relationships):
+        if not await asyncio.to_thread(
+            self.repository.has_coach_relationship, user.id, athlete_id
+        ):
             raise HTTPException(status_code=404, detail="Atleta no encontrado")
         profile = await asyncio.to_thread(self.repository.get_profile, athlete_id)
         if not profile or profile.get("role") != "athlete":
             raise HTTPException(status_code=404, detail="Atleta no encontrado")
-        records = await asyncio.to_thread(self.record_repository.list_by_user_id, athlete_id)
-        routine_model = await asyncio.to_thread(self.routine_repository.active_routine, athlete_id)
-        routine = routine_model.model_dump() if routine_model else None
-        return {
-            "athlete": AthleteSummary(
+        records, routine_model = await asyncio.gather(
+            asyncio.to_thread(self.record_repository.list_by_user_id, athlete_id),
+            asyncio.to_thread(self.routine_repository.active_routine, athlete_id),
+        )
+        return AthleteDetailResponse(
+            athlete=AthleteSummary(
                 id=profile["id"],
                 first_name=profile["first_name"],
                 last_name=profile["last_name"],
                 profile_image_url=profile.get("profile_image_url"),
             ),
-            "records": [record.model_dump() for record in records],
-            "routine": routine,
-        }
+            records=[PersonalRecordResponse(**record.model_dump()) for record in records],
+            routine=(
+                RoutineVersionResponse(**routine_model.model_dump())
+                if routine_model
+                else None
+            ),
+        )
 
     async def link_by_code(self, user: UserProfileResponse, code: str):
         self._require_role(user, "athlete")
@@ -309,7 +328,10 @@ class TrainerService:
                     detail="Ya existe una solicitud de desvinculación pendiente",
                 ) from exc
             raise HTTPException(status_code=503, detail="No se pudo enviar la confirmación") from exc
-        return {"message": "Solicitud enviada; la relación sigue activa hasta la confirmación."}
+        return UnlinkRequestResponse(
+            message="Solicitud enviada; la relación sigue activa hasta la confirmación.",
+            unlink_pending=True,
+        )
 
     async def confirm_unlink(self, user: UserProfileResponse, token: str):
         if not user.email_verified:
@@ -337,16 +359,32 @@ class TrainerService:
         return {"message": "Relación finalizada por administración."}
 
     async def _notify_unlink_complete(self, relation):
-        trainer = await asyncio.to_thread(self.repository.get_profile, relation["trainer_id"])
-        athlete = await asyncio.to_thread(self.repository.get_profile, relation["athlete_id"])
-        for profile in (trainer, athlete):
-            if profile:
-                await asyncio.to_thread(
-                    send_action_email,
-                    profile["email"],
-                    "La relación de entrenamiento ha finalizado",
-                    "La relación de entrenamiento fue finalizada. El acceso compartido ha sido revocado.",
-                )
+        try:
+            profiles_by_id = await asyncio.to_thread(
+                self.repository.get_profiles_by_ids,
+                [relation["trainer_id"], relation["athlete_id"]],
+            )
+        except Exception:
+            logger.exception(
+                "No se pudieron cargar perfiles para notificar desvinculación de relación %s",
+                relation.get("id"),
+            )
+            return
+        for user_id in dict.fromkeys((relation["trainer_id"], relation["athlete_id"])):
+            profile = profiles_by_id.get(user_id)
+            if profile and profile.get("email"):
+                try:
+                    await asyncio.to_thread(
+                        send_action_email,
+                        profile["email"],
+                        "La relación de entrenamiento ha finalizado",
+                        "La relación de entrenamiento fue finalizada. El acceso compartido ha sido revocado.",
+                    )
+                except Exception:
+                    logger.exception(
+                        "No se pudo enviar notificación de desvinculación para relación %s",
+                        relation.get("id"),
+                    )
 
 
 def get_trainer_service() -> TrainerService:

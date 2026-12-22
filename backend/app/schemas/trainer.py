@@ -1,7 +1,10 @@
 from datetime import datetime
-from typing import Optional
+from typing import List, Optional
 
 from pydantic import BaseModel, EmailStr, Field, model_validator
+
+from app.schemas.personal_record import PersonalRecordResponse
+from app.schemas.routine import RoutineVersionResponse
 
 
 class InvitationCreateRequest(BaseModel):
@@ -50,3 +53,9 @@ class CoachCodeRequest(BaseModel):
 class UnlinkRequestResponse(BaseModel):
     message: str
     unlink_pending: bool = True
+
+
+class AthleteDetailResponse(BaseModel):
+    athlete: AthleteSummary
+    records: List[PersonalRecordResponse]
+    routine: Optional[RoutineVersionResponse] = None

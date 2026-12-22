@@ -505,32 +505,36 @@ class RoutineService:
             ) from exc
 
         version_id = version.id if hasattr(version, "id") else version.get("id")
+        has_completed_candidates = any(
+            effective_completed for _, _, _, effective_completed in sync_candidates
+        )
         new_exercise_ids_by_lineage: dict[str, str] = {}
-        if version_id and hasattr(self.routines, "list_exercises_for_version"):
+        catalog_ids_by_name: dict[str, str | None] = {}
+        if has_completed_candidates:
+            if version_id and hasattr(self.routines, "list_exercises_for_version"):
+                try:
+                    created_exercises = await asyncio.to_thread(
+                        self.routines.list_exercises_for_version, str(version_id)
+                    )
+                    for row in created_exercises or []:
+                        if row.get("lineage_id") and row.get("id"):
+                            new_exercise_ids_by_lineage[str(row["lineage_id"])] = str(
+                                row["id"]
+                            )
+                except Exception:
+                    new_exercise_ids_by_lineage = {}
+
             try:
-                created_exercises = await asyncio.to_thread(
-                    self.routines.list_exercises_for_version, str(version_id)
-                )
-                for row in created_exercises or []:
-                    if row.get("lineage_id") and row.get("id"):
-                        new_exercise_ids_by_lineage[str(row["lineage_id"])] = str(
-                            row["id"]
+                catalog = await asyncio.to_thread(self.exercises.list_catalog)
+                for catalog_ex in catalog or []:
+                    name = getattr(catalog_ex, "name", None)
+                    ex_id = getattr(catalog_ex, "id", None)
+                    if isinstance(name, str) and name.strip():
+                        catalog_ids_by_name[name.strip().casefold()] = (
+                            str(ex_id) if ex_id is not None else None
                         )
             except Exception:
-                new_exercise_ids_by_lineage = {}
-
-        catalog_ids_by_name: dict[str, str | None] = {}
-        try:
-            catalog = await asyncio.to_thread(self.exercises.list_catalog)
-            for catalog_ex in catalog or []:
-                name = getattr(catalog_ex, "name", None)
-                ex_id = getattr(catalog_ex, "id", None)
-                if isinstance(name, str) and name.strip():
-                    catalog_ids_by_name[name.strip().casefold()] = (
-                        str(ex_id) if ex_id is not None else None
-                    )
-        except Exception:
-            catalog_ids_by_name = {}
+                catalog_ids_by_name = {}
 
         recorded_prs = 0
         for item, merged_entry, was_completed, effective_completed in sync_candidates:
@@ -724,16 +728,19 @@ class RoutineService:
     async def export(self, user: UserProfileResponse, athlete_id: str) -> tuple[bytes, str]:
         await self._authorize(user, athlete_id)
         try:
-            catalog, routine = await asyncio.gather(
+            catalog, routine, athlete = await asyncio.gather(
                 asyncio.to_thread(self.exercises.list_catalog),
                 asyncio.to_thread(self.routines.active_routine, athlete_id),
+                asyncio.to_thread(self.trainers.get_profile, athlete_id),
             )
         except Exception as exc:
-            raise HTTPException(status_code=503, detail="No se pudo cargar el catálogo o rutina") from exc
-        workbook_bytes = await asyncio.to_thread(self._build_export_workbook, catalog, routine)
-        athlete = await asyncio.to_thread(self.trainers.get_profile, athlete_id)
+            raise HTTPException(
+                status_code=503,
+                detail="No se pudo cargar el catálogo, rutina o perfil",
+            ) from exc
         if not athlete:
             raise HTTPException(status_code=404, detail="Atleta no encontrado")
+        workbook_bytes = await asyncio.to_thread(self._build_export_workbook, catalog, routine)
         filename = f"rutina_{self._safe_name(athlete['first_name'] + ' ' + athlete['last_name'])}_{datetime.now(timezone.utc):%Y-%m-%d}.xlsx"
         return workbook_bytes, filename
 

@@ -518,7 +518,7 @@ def test_xlsx_defusedxml_formula_sanitization_and_limits():
 def test_register_anti_enumeration():
     payload = UserRegisterRequest(
         email="someone@example.com",
-        password="password123",
+        password="Password123!",
         first_name="Ana",
         last_name="Test",
     )
@@ -613,7 +613,7 @@ def test_services_do_not_leak_exception_strings():
     auth_service = AuthService(auth_repo=BoomAuthRepo(), user_repo=object())
     for coro in (
         auth_service.register(
-            UserRegisterRequest(email="a@b.com", password="password123", first_name="A", last_name="B")
+            UserRegisterRequest(email="a@b.com", password="Password123!", first_name="A", last_name="B")
         ),
         auth_service.login(UserLoginRequest(email="a@b.com", password="password123")),
         auth_service.reset_password("tok", "NewPassword123!"),

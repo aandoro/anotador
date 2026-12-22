@@ -1,6 +1,6 @@
 from typing import Optional, List
 from datetime import date, datetime
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class PersonalRecordCreateRequest(BaseModel):
@@ -18,6 +18,7 @@ class PersonalRecordCreateRequest(BaseModel):
     weight_kg: float = Field(
         ...,
         gt=0,
+        allow_inf_nan=False,
         description="Peso levantado en kilogramos (debe ser mayor a 0)",
     )
     reps: int = Field(
@@ -35,6 +36,16 @@ class PersonalRecordCreateRequest(BaseModel):
         description="Notas u observaciones opcionales",
     )
 
+    @field_validator("exercise_name")
+    @classmethod
+    def validate_exercise_name(cls, value: str) -> str:
+        trimmed = value.strip()
+        if len(trimmed) < 2:
+            raise ValueError("El nombre del ejercicio debe tener al menos 2 caracteres.")
+        return trimmed
+
+    model_config = ConfigDict(extra="forbid")
+
 
 class PersonalRecordUpdateRequest(BaseModel):
     exercise_name: Optional[str] = Field(
@@ -51,6 +62,7 @@ class PersonalRecordUpdateRequest(BaseModel):
     weight_kg: Optional[float] = Field(
         None,
         gt=0,
+        allow_inf_nan=False,
         description="Peso levantado en kilogramos (debe ser mayor a 0)",
     )
     reps: Optional[int] = Field(
@@ -67,6 +79,18 @@ class PersonalRecordUpdateRequest(BaseModel):
         max_length=500,
         description="Notas u observaciones opcionales",
     )
+
+    @field_validator("exercise_name")
+    @classmethod
+    def validate_exercise_name(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        trimmed = value.strip()
+        if len(trimmed) < 2:
+            raise ValueError("El nombre del ejercicio debe tener al menos 2 caracteres.")
+        return trimmed
+
+    model_config = ConfigDict(extra="forbid")
 
 
 class PersonalRecordResponse(BaseModel):

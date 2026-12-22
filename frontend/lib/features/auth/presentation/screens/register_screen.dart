@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../data/models/registration_result.dart';
 import '../providers/auth_provider.dart';
+import '../utils/password_validator.dart';
 import '../widgets/google_logo_icon.dart';
 
 class RegisterScreen extends StatefulWidget {
@@ -172,7 +173,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         controller: _passwordController,
                         obscureText: _obscurePassword,
                         decoration: InputDecoration(
-                          labelText: 'Contraseña (mínimo 6 car.)',
+                          labelText: 'Contraseña',
+                          helperText: passwordPolicyHint,
+                          helperMaxLines: 2,
                           prefixIcon: const Icon(Icons.lock_outline),
                           border: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
                           suffixIcon: IconButton(
@@ -180,11 +183,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                             onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
                           ),
                         ),
-                        validator: (value) {
-                          if (value == null || value.isEmpty) return 'Ingresa tu contraseña';
-                          if (value.length < 6) return 'Debe tener al menos 6 caracteres';
-                          return null;
-                        },
+                        validator: validateStrongPassword,
                       ),
                       const SizedBox(height: 24),
 
