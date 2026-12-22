@@ -1,23 +1,30 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/constants/app_colors.dart';
-import '../../../../core/constants/api_endpoints.dart';
 import '../../../../core/network/api_client.dart';
 import '../../data/datasources/sponsor_remote_data_source.dart';
 import '../widgets/sponsor_card.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
+import '../../../trainer/data/datasources/trainer_remote_datasource.dart';
+import '../../../trainer/domain/entities/trainer_entities.dart';
 import '../../../trainer/presentation/screens/trainer_athletes_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
-  const DashboardScreen({super.key});
+  final TrainerRemoteDataSource? trainerDataSource;
+
+  const DashboardScreen({super.key, this.trainerDataSource});
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
 }
 
 class _DashboardScreenState extends State<DashboardScreen> {
-  List<Map<String, dynamic>> _athletes = [];
+  List<TrainerRelationship> _athletes = [];
   String? _athletesError;
+
+  TrainerRemoteDataSource _trainerDataSource() =>
+      widget.trainerDataSource ??
+      TrainerRemoteDataSourceImpl(apiClient: context.read<ApiClient>());
 
   @override
   void initState() {
@@ -31,11 +38,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
     // innecesario (y un 403) para los atletas.
     if (context.read<AuthProvider>().currentUser?.isTrainer != true) return;
     try {
-      final result =
-          await context.read<ApiClient>().get(ApiEndpoints.trainerAthletes) as List<dynamic>;
+      final result = await _trainerDataSource().listRelationships();
       if (mounted) {
         setState(() {
-          _athletes = result.cast<Map<String, dynamic>>();
+          _athletes = result;
           _athletesError = null;
         });
       }
@@ -108,21 +114,24 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       child: Text('Comparte tu código para vincular atletas.'),
                     )
                   else
-                    ..._athletes.map((athlete) => ListTile(
-                          leading: const CircleAvatar(child: Icon(Icons.person_outline)),
-                          title: Text('${athlete['first_name']} ${athlete['last_name']}'),
-                          trailing: const Icon(Icons.chevron_right),
-                          onTap: athlete['relationship_id'] is String
-                              ? () => Navigator.of(context).push(
-                                    MaterialPageRoute(
-                                      builder: (_) => AthleteDetailScreen(
-                                        athleteId: athlete['id'] as String,
-                                        relationshipId: athlete['relationship_id'] as String,
-                                      ),
+                    ..._athletes.map((athlete) {
+                      final relationshipId = athlete.relationshipId;
+                      return ListTile(
+                        leading: const CircleAvatar(child: Icon(Icons.person_outline)),
+                        title: Text(athlete.fullName),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: relationshipId != null
+                            ? () => Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => AthleteDetailScreen(
+                                      athleteId: athlete.id,
+                                      relationshipId: relationshipId,
                                     ),
-                                  )
-                              : null,
-                        )),
+                                  ),
+                                )
+                            : null,
+                      );
+                    }),
                 ],
                 const SizedBox(height: 24),
                 Card(
@@ -167,5 +176,4 @@ class _DashboardScreenState extends State<DashboardScreen> {
       ),
     );
   }
-
 }

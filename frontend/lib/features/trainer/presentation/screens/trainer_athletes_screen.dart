@@ -1,28 +1,36 @@
-import 'dart:typed_data';
-
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../../../core/constants/api_endpoints.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/widgets/routine_exercise_editor.dart';
 import '../../../../core/widgets/routine_table.dart';
+import '../../data/datasources/trainer_remote_datasource.dart';
+import '../../domain/entities/trainer_entities.dart';
 import '../../utils/routine_file_download.dart';
 
 class TrainerAthletesScreen extends StatefulWidget {
   final bool isTrainer;
+  final TrainerRemoteDataSource? dataSource;
 
-  const TrainerAthletesScreen({super.key, this.isTrainer = true});
+  const TrainerAthletesScreen({
+    super.key,
+    this.isTrainer = true,
+    this.dataSource,
+  });
 
   @override
   State<TrainerAthletesScreen> createState() => _TrainerAthletesScreenState();
 }
 
 class _TrainerAthletesScreenState extends State<TrainerAthletesScreen> {
-  List<Map<String, dynamic>> _relationships = [];
+  List<TrainerRelationship> _relationships = [];
   bool _loading = true;
   String? _error;
+
+  TrainerRemoteDataSource _dataSource() =>
+      widget.dataSource ??
+      TrainerRemoteDataSourceImpl(apiClient: context.read<ApiClient>());
 
   @override
   void initState() {
@@ -32,11 +40,10 @@ class _TrainerAthletesScreenState extends State<TrainerAthletesScreen> {
 
   Future<void> _load() async {
     try {
-      final result = await context.read<ApiClient>().get(ApiEndpoints.trainerAthletes)
-          as List<dynamic>;
+      final result = await _dataSource().listRelationships();
       if (!mounted) return;
       setState(() {
-        _relationships = result.cast<Map<String, dynamic>>();
+        _relationships = result;
         _loading = false;
         _error = null;
       });
@@ -51,7 +58,7 @@ class _TrainerAthletesScreenState extends State<TrainerAthletesScreen> {
 
   Future<void> _requestUnlink(String relationshipId) async {
     try {
-      await context.read<ApiClient>().post(ApiEndpoints.trainerUnlink(relationshipId));
+      await _dataSource().requestUnlink(relationshipId);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Solicitud enviada; seguirá activa hasta confirmarse.')),
@@ -91,14 +98,13 @@ class _TrainerAthletesScreenState extends State<TrainerAthletesScreen> {
     );
   }
 
-  Widget _relationshipTile(Map<String, dynamic> item) {
-    final relationshipId = item['relationship_id'] as String?;
-    final title = '${item['first_name']} ${item['last_name']}';
-    final pending = item['unlink_pending'] == true;
+  Widget _relationshipTile(TrainerRelationship item) {
+    final relationshipId = item.relationshipId;
+    final pending = item.unlinkPending;
     return Card(
       child: ListTile(
         leading: const CircleAvatar(child: Icon(Icons.person_outline)),
-        title: Text(title),
+        title: Text(item.fullName),
         subtitle: Text(pending
             ? 'Desvinculación pendiente de confirmación'
             : widget.isTrainer
@@ -109,8 +115,9 @@ class _TrainerAthletesScreenState extends State<TrainerAthletesScreen> {
             : () => Navigator.of(context).push(
                   MaterialPageRoute(
                     builder: (_) => AthleteDetailScreen(
-                      athleteId: item['id'] as String,
+                      athleteId: item.id,
                       relationshipId: relationshipId,
+                      dataSource: widget.dataSource,
                     ),
                   ),
                 ),
@@ -129,11 +136,13 @@ class _TrainerAthletesScreenState extends State<TrainerAthletesScreen> {
 class AthleteDetailScreen extends StatefulWidget {
   final String athleteId;
   final String relationshipId;
+  final TrainerRemoteDataSource? dataSource;
 
   const AthleteDetailScreen({
     super.key,
     required this.athleteId,
     required this.relationshipId,
+    this.dataSource,
   });
 
   @override
@@ -141,12 +150,16 @@ class AthleteDetailScreen extends StatefulWidget {
 }
 
 class _AthleteDetailScreenState extends State<AthleteDetailScreen> {
-  Map<String, dynamic>? _detail;
-  List<Map<String, dynamic>>? _routineDraft;
+  AthleteDetail? _detail;
+  List<RoutineExercise>? _routineDraft;
   bool _editingRoutine = false;
   int? _selectedRoutineWeek;
   String? _error;
   bool _busy = false;
+
+  TrainerRemoteDataSource _dataSource() =>
+      widget.dataSource ??
+      TrainerRemoteDataSourceImpl(apiClient: context.read<ApiClient>());
 
   @override
   void initState() {
@@ -156,9 +169,7 @@ class _AthleteDetailScreenState extends State<AthleteDetailScreen> {
 
   Future<void> _load() async {
     try {
-      final result = await context.read<ApiClient>().get(
-            ApiEndpoints.trainerAthlete(widget.athleteId),
-          ) as Map<String, dynamic>;
+      final result = await _dataSource().getAthleteDetail(widget.athleteId);
       if (mounted) {
         setState(() {
           _detail = result;
@@ -173,15 +184,8 @@ class _AthleteDetailScreenState extends State<AthleteDetailScreen> {
   Future<void> _exportRoutine() async {
     setState(() => _busy = true);
     try {
-      final response = await context.read<ApiClient>().getFile(
-            ApiEndpoints.trainerRoutineExport(widget.athleteId),
-          );
-      final disposition = response.headers['content-disposition'] ?? '';
-      final filename = RegExp(r'filename="?([^";]+)"?')
-              .firstMatch(disposition)
-              ?.group(1) ??
-          'rutina_atleta_${DateTime.now().toUtc().toIso8601String().substring(0, 10)}.xlsx';
-      await saveRoutineFile(Uint8List.fromList(response.bodyBytes), filename);
+      final file = await _dataSource().exportRoutine(widget.athleteId);
+      await saveRoutineFile(file.bytes, file.filename);
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
@@ -191,18 +195,17 @@ class _AthleteDetailScreenState extends State<AthleteDetailScreen> {
     }
   }
 
-  List<Map<String, dynamic>> _copyRoutineExercises(List<dynamic> exercises) {
-    return exercises.map((raw) {
-      final exercise = Map<String, dynamic>.from(raw as Map<String, dynamic>);
-      exercise['set_details'] =
-          (exercise['set_details'] as List<dynamic>? ?? const [])
-              .map((set) => Map<String, dynamic>.from(set as Map<String, dynamic>))
-              .toList();
-      return exercise;
-    }).toList();
+  List<RoutineExercise> _copyRoutineExercises(List<RoutineExercise> exercises) {
+    return exercises
+        .map(
+          (exercise) => exercise.copyWith(
+            setDetails: List<RoutineSet>.from(exercise.setDetails),
+          ),
+        )
+        .toList();
   }
 
-  void _startRoutineEditing(List<dynamic> exercises) {
+  void _startRoutineEditing(List<RoutineExercise> exercises) {
     setState(() {
       _routineDraft = _copyRoutineExercises(exercises);
       _editingRoutine = true;
@@ -210,25 +213,25 @@ class _AthleteDetailScreenState extends State<AthleteDetailScreen> {
   }
 
   Future<void> _editRoutineExercise(int index) async {
-    final original = Map<String, dynamic>.from(_routineDraft![index]);
-    final edited = await showDialog<Map<String, dynamic>>(
+    final original = _routineDraft![index];
+    final edited = await showDialog<RoutineExercise>(
       context: context,
-      builder: (_) => RoutineExerciseEditor(
+      builder: (_) => RoutineExerciseEditor.typed(
         exercise: original,
       ),
     );
     if (edited == null || !mounted) return;
     setState(() {
-      final sameSession =
-          original['week_number'] == edited['week_number'] &&
-          original['day_number'] == edited['day_number'];
+      final sameSession = original.weekNumber == edited.weekNumber &&
+          original.dayNumber == edited.dayNumber;
       if (sameSession) {
         _routineDraft![index] = edited;
-        for (final exercise in _routineDraft!) {
-          if (exercise['week_number'] == original['week_number'] &&
-              exercise['day_number'] == original['day_number']) {
-            if (original['day'] != edited['day']) {
-              exercise['day'] = edited['day'];
+        if (original.day != edited.day) {
+          for (var i = 0; i < _routineDraft!.length; i++) {
+            final item = _routineDraft![i];
+            if (item.weekNumber == original.weekNumber &&
+                item.dayNumber == original.dayNumber) {
+              _routineDraft![i] = item.copyWith(day: edited.day);
             }
           }
         }
@@ -238,50 +241,49 @@ class _AthleteDetailScreenState extends State<AthleteDetailScreen> {
         for (var i = 0; i < _routineDraft!.length; i++) {
           if (i == index) continue;
           final other = _routineDraft![i];
-          if (other['week_number'] == edited['week_number'] &&
-              other['day_number'] == edited['day_number']) {
+          if (other.weekNumber == edited.weekNumber &&
+              other.dayNumber == edited.dayNumber) {
             hasTargetSession = true;
-            final warmup = (other['warmup_notes'] as String?)?.trim();
+            final warmup = other.warmupNotes?.trim();
             if (warmup != null && warmup.isNotEmpty) {
-              targetWarmup = other['warmup_notes'] as String?;
+              targetWarmup = other.warmupNotes;
               break;
             }
           }
         }
-        if (hasTargetSession) {
-          edited['warmup_notes'] = targetWarmup;
-        }
-        _routineDraft![index] = edited;
+        _routineDraft![index] = hasTargetSession
+            ? edited.copyWith(warmupNotes: targetWarmup)
+            : edited;
       }
     });
   }
 
   Future<void> _addRoutineExercise() async {
     final exercises = _routineDraft!;
-    final availableWeeks = RoutineTable.availableWeeksOf(exercises);
+    final availableWeeks = RoutineTable.availableWeeksOfModels(exercises);
     final defaultWeek = (_selectedRoutineWeek != null &&
             availableWeeks.contains(_selectedRoutineWeek))
         ? _selectedRoutineWeek!
         : (availableWeeks.isNotEmpty ? availableWeeks.first : 1);
-    Map<String, dynamic>? seed;
+    RoutineExercise? seed;
     for (final exercise in exercises) {
-      if ((exercise['week_number'] as int? ?? 1) == defaultWeek) {
+      if (exercise.weekNumber == defaultWeek) {
         seed = exercise;
         break;
       }
     }
     seed ??= exercises.isEmpty ? null : exercises.first;
-    final added = await showDialog<Map<String, dynamic>>(
+    final added = await showDialog<RoutineExercise>(
       context: context,
-      builder: (_) => RoutineExerciseEditor(
+      builder: (_) => RoutineExerciseEditor.typed(
         isNew: true,
-        exercise: {
-          'week_number': defaultWeek,
-          'day_number': seed?['day_number'] ?? 1,
-          'day': seed?['day'] ?? 'Sesión nueva',
-          'sort_order': exercises.length + 1,
-          'set_details': const [<String, dynamic>{'repetitions': 8}],
-        },
+        exercise: RoutineExercise(
+          weekNumber: defaultWeek,
+          dayNumber: seed?.dayNumber ?? 1,
+          day: seed?.day ?? 'Sesión nueva',
+          sortOrder: exercises.length + 1,
+          setDetails: const [RoutineSet(setNumber: 1, repetitions: 8)],
+        ),
       ),
     );
     if (added == null || !mounted) return;
@@ -289,8 +291,11 @@ class _AthleteDetailScreenState extends State<AthleteDetailScreen> {
   }
 
   Future<void> _saveRoutineEdits() async {
-    final routine = _detail?['routine'] as Map<String, dynamic>?;
-    if (routine == null || _routineDraft == null) return;
+    final routine = _detail?.routine;
+    final expectedVersionId = routine?.id;
+    if (routine == null || expectedVersionId == null || _routineDraft == null) {
+      return;
+    }
     if (_routineDraft!.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('La rutina debe incluir al menos un ejercicio.')),
@@ -319,27 +324,11 @@ class _AthleteDetailScreenState extends State<AthleteDetailScreen> {
     if (shouldSave != true || !mounted) return;
     setState(() => _busy = true);
     try {
-      final exercises = _routineDraft!.map((exercise) {
-        return {
-          if (exercise['id'] != null) 'id': exercise['id'],
-          'week_number': exercise['week_number'],
-          'day_number': exercise['day_number'],
-          'day': exercise['day'],
-          'warmup_notes': exercise['warmup_notes'],
-          'sort_order': exercise['sort_order'],
-          'exercise_name': exercise['exercise_name'],
-          'rest_seconds': exercise['rest_seconds'],
-          'notes': exercise['notes'],
-          'set_details': exercise['set_details'],
-        };
-      }).toList();
-      final result = await context.read<ApiClient>().put(
-            ApiEndpoints.trainerRoutineUpdate(widget.athleteId),
-            body: {
-              'expected_version_id': routine['id'],
-              'exercises': exercises,
-            },
-          ) as Map<String, dynamic>;
+      final result = await _dataSource().updateAthleteRoutine(
+        athleteId: widget.athleteId,
+        expectedVersionId: expectedVersionId,
+        exercises: _routineDraft!,
+      );
       if (!mounted) return;
       setState(() {
         _editingRoutine = false;
@@ -350,8 +339,8 @@ class _AthleteDetailScreenState extends State<AthleteDetailScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Rutina v${result['version_number']} guardada '
-              '(${result['updated_rows']} ejercicios).',
+              'Rutina v${result.versionNumber} guardada '
+              '(${result.updatedRows} ejercicios).',
             ),
           ),
         );
@@ -415,15 +404,19 @@ class _AthleteDetailScreenState extends State<AthleteDetailScreen> {
     if (replaceRoutine != true || !mounted) return;
     setState(() => _busy = true);
     try {
-      final result = await context.read<ApiClient>().postMultipartBytes(
-            url: ApiEndpoints.trainerRoutineImport(widget.athleteId),
-            bytes: bytes,
-            filename: file.name,
-          ) as Map<String, dynamic>;
+      final result = await _dataSource().importRoutine(
+        athleteId: widget.athleteId,
+        bytes: bytes,
+        filename: file.name,
+      );
       await _load();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Rutina v${result['version_number']} importada (${result['imported_rows']} ejercicios).')),
+          SnackBar(
+            content: Text(
+              'Rutina v${result.versionNumber} importada (${result.importedRows} ejercicios).',
+            ),
+          ),
         );
       }
     } catch (error) {
@@ -454,33 +447,31 @@ class _AthleteDetailScreenState extends State<AthleteDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final athlete = _detail?['athlete'] as Map<String, dynamic>?;
-    final records = (_detail?['records'] as List<dynamic>?) ?? const [];
-    final routine = _detail?['routine'] as Map<String, dynamic>?;
-    final routineExercises = (routine?['exercises'] as List<dynamic>?) ?? const [];
+    final detail = _detail;
+    final athlete = detail?.athlete;
+    final records = detail?.records ?? const [];
+    final routine = detail?.routine;
+    final routineExercises = routine?.exercises ?? const [];
     final visibleExercises = _editingRoutine
-        ? _routineDraft ?? <Map<String, dynamic>>[]
-        : _copyRoutineExercises(routineExercises);
+        ? (_routineDraft ?? const <RoutineExercise>[])
+        : routineExercises;
     return Scaffold(
       appBar: AppBar(
-        title: Text(athlete == null
-            ? 'Atleta'
-            : '${athlete['first_name']} ${athlete['last_name']}'),
+        title: Text(athlete == null ? 'Atleta' : athlete.fullName),
       ),
-      body: _detail == null
+      body: detail == null
           ? Center(child: _error == null ? const CircularProgressIndicator() : Text(_error!))
           : ListView(
               padding: const EdgeInsets.all(16),
               children: [
                 Text('Récords personales', style: Theme.of(context).textTheme.titleLarge),
                 if (records.isEmpty) const Text('Este atleta aún no tiene récords.'),
-                ...records.map((record) {
-                  final item = record as Map<String, dynamic>;
-                  return ListTile(
-                    title: Text(item['exercise_name'] as String? ?? 'Ejercicio'),
-                    subtitle: Text('${item['weight_kg']} kg · ${item['reps']} repeticiones'),
-                  );
-                }),
+                ...records.map(
+                  (record) => ListTile(
+                    title: Text(record.exerciseName),
+                    subtitle: Text('${record.weightDisplay} · ${record.reps} repeticiones'),
+                  ),
+                ),
                 const SizedBox(height: 20),
                 if (visibleExercises.isEmpty) ...[
                   Text(
@@ -494,7 +485,7 @@ class _AthleteDetailScreenState extends State<AthleteDetailScreen> {
                         : 'No hay rutina activa. Exporta una plantilla para comenzar.',
                   ),
                 ] else
-                  RoutineTable(
+                  RoutineTable.typed(
                     exercises: visibleExercises,
                     onEdit: _editingRoutine ? _editRoutineExercise : null,
                     onRemove: _editingRoutine

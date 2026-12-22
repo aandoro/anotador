@@ -1,28 +1,50 @@
 import 'package:flutter/material.dart';
 
+import '../../features/trainer/data/models/trainer_models.dart';
+import '../../features/trainer/domain/entities/trainer_entities.dart';
 import '../constants/app_colors.dart';
 
 class RoutineExerciseEditor extends StatefulWidget {
-  final Map<String, dynamic>? exercise;
+  final Map<String, dynamic>? _legacyExercise;
+  final RoutineExercise? _typedExercise;
   final bool isNew;
   final bool setsOnly;
   final bool completing;
-  final Future<void> Function(Map<String, dynamic> edited)? onApply;
+  final Future<void> Function(Map<String, dynamic> edited)? _legacyOnApply;
+  final Future<void> Function(RoutineExercise edited)? _typedOnApply;
+  final bool _isTyped;
 
   const RoutineExerciseEditor({
     super.key,
-    this.exercise,
+    Map<String, dynamic>? exercise,
     this.isNew = false,
     this.setsOnly = false,
     this.completing = false,
-    this.onApply,
-  });
+    Future<void> Function(Map<String, dynamic> edited)? onApply,
+  })  : _legacyExercise = exercise,
+        _typedExercise = null,
+        _legacyOnApply = onApply,
+        _typedOnApply = null,
+        _isTyped = false;
+
+  const RoutineExerciseEditor.typed({
+    super.key,
+    RoutineExercise? exercise,
+    this.isNew = false,
+    this.setsOnly = false,
+    this.completing = false,
+    Future<void> Function(RoutineExercise edited)? onApply,
+  })  : _typedExercise = exercise,
+        _legacyExercise = null,
+        _typedOnApply = onApply,
+        _legacyOnApply = null,
+        _isTyped = true;
 
   @override
   State<RoutineExerciseEditor> createState() => _RoutineExerciseEditorState();
 }
 
-String _formatNumberValue(dynamic value) {
+String _formatNumberValue(Object? value) {
   if (value == null) return '';
   if (value is int) return '$value';
   if (value is num) {
@@ -39,6 +61,7 @@ String _formatNumberValue(dynamic value) {
 
 class _RoutineExerciseEditorState extends State<RoutineExerciseEditor> {
   final _formKey = GlobalKey<FormState>();
+  RoutineExercise? _initialExercise;
   TextEditingController? _weekController;
   TextEditingController? _dayNumberController;
   TextEditingController? _dayController;
@@ -49,40 +72,32 @@ class _RoutineExerciseEditorState extends State<RoutineExerciseEditor> {
   bool _saving = false;
   String? _submitError;
 
-  static TextEditingController _controller(dynamic value) =>
+  static TextEditingController _controller(Object? value) =>
       TextEditingController(text: value?.toString() ?? '');
 
-  List<Map<String, dynamic>> _existingSets(Map<String, dynamic>? exercise) {
-    if (exercise == null) return [{}];
-    final details = (exercise['set_details'] as List<dynamic>? ?? const [])
-        .map((item) => Map<String, dynamic>.from(item as Map))
-        .toList();
-    if (details.isNotEmpty) return details;
-    final rawCount = exercise['sets'] as int? ?? 1;
-    final count = rawCount < 1 ? 1 : rawCount;
-    return List.generate(
-      count,
-      (_) => {
-        'weight_kg': exercise['weight_kg'],
-        'repetitions': exercise['repetitions'],
-        'rir_rpe': exercise['rir_rpe'],
-      },
-    );
+  List<RoutineSet> _existingSets(RoutineExercise? exercise) {
+    if (exercise == null) return const [RoutineSet(setNumber: 1)];
+    final effective = exercise.effectiveSets;
+    if (effective.isNotEmpty) return effective;
+    return const [RoutineSet(setNumber: 1)];
   }
 
   @override
   void initState() {
     super.initState();
-    final exercise = widget.exercise;
-    final isCompleted = exercise?['is_completed'] == true ||
-        exercise?['completed_at'] != null;
+    _initialExercise = widget._typedExercise ??
+        (widget._legacyExercise == null
+            ? null
+            : RoutineExerciseModel.fromJson(widget._legacyExercise!));
+    final exercise = _initialExercise;
+    final isCompleted = exercise?.effectivelyCompleted ?? false;
     if (!widget.setsOnly) {
-      _weekController = _controller(exercise?['week_number'] ?? 1);
-      _dayNumberController = _controller(exercise?['day_number'] ?? 1);
-      _dayController = _controller(exercise?['day'] ?? '');
-      _orderController = _controller(exercise?['sort_order'] ?? 1);
-      _exerciseController = _controller(exercise?['exercise_name'] ?? '');
-      _notesController = _controller(exercise?['notes']);
+      _weekController = _controller(exercise?.weekNumber ?? 1);
+      _dayNumberController = _controller(exercise?.dayNumber ?? 1);
+      _dayController = _controller(exercise?.day ?? '');
+      _orderController = _controller(exercise?.effectiveSortOrder ?? 1);
+      _exerciseController = _controller(exercise?.exerciseName ?? '');
+      _notesController = _controller(exercise?.notes);
     }
     for (final set in _existingSets(exercise)) {
       _sets.add(
@@ -165,7 +180,7 @@ class _RoutineExerciseEditorState extends State<RoutineExerciseEditor> {
     return null;
   }
 
-  dynamic _parseCoachReps(String raw) {
+  Object? _parseCoachReps(String raw) {
     final match = RegExp(r'^\s*(\d+)\s*(?:-\s*(\d+)\s*)?$').firstMatch(raw);
     if (match == null) return null;
     final first = int.tryParse(match.group(1)!);
@@ -182,7 +197,7 @@ class _RoutineExerciseEditorState extends State<RoutineExerciseEditor> {
 
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
-    final setDetails = <Map<String, dynamic>>[];
+    final setDetails = <RoutineSetModel>[];
     for (var index = 0; index < _sets.length; index++) {
       final set = _sets[index];
       final weightText = set.weight.text.trim().replaceAll(',', '.');
@@ -191,49 +206,54 @@ class _RoutineExerciseEditorState extends State<RoutineExerciseEditor> {
           ? int.tryParse(set.repetitions.text.trim())
           : _parseCoachReps(set.repetitions.text);
       final rpeText = set.rpe.text.trim().replaceAll(',', '.');
-      setDetails.add({
-        'set_number': index + 1,
-        'weight_kg': weight,
-        'repetitions': repetitions,
-        'rir_rpe': rpeText.isEmpty ? null : double.tryParse(rpeText),
-      });
+      setDetails.add(
+        RoutineSetModel(
+          setNumber: index + 1,
+          weightKg: weight,
+          repetitions: repetitions,
+          rirRpe: rpeText.isEmpty ? null : double.tryParse(rpeText),
+        ),
+      );
     }
-    final edited = widget.setsOnly
-        ? <String, dynamic>{
-            if (widget.exercise?['id'] != null) 'id': widget.exercise!['id'],
-            'week_number': widget.exercise?['week_number'] ?? 1,
-            'day_number': widget.exercise?['day_number'] ?? 1,
-            'day': widget.exercise?['day'] ?? '',
-            'sort_order': widget.exercise?['sort_order'] ?? 1,
-            'exercise_name': widget.exercise?['exercise_name'] ?? '',
-            'rest_seconds': widget.exercise?['rest_seconds'],
-            'warmup_notes': widget.exercise?['warmup_notes'],
-            'notes': widget.exercise?['notes'],
-            'set_details': setDetails,
-          }
-        : <String, dynamic>{
-            if (widget.exercise?['id'] != null) 'id': widget.exercise!['id'],
-            if (widget.exercise?['lineage_id'] != null)
-              'lineage_id': widget.exercise!['lineage_id'],
-            if (widget.exercise?['completed_at'] != null)
-              'completed_at': widget.exercise!['completed_at'],
-            if (widget.exercise?['is_completed'] != null)
-              'is_completed': widget.exercise!['is_completed'],
-            'week_number': int.parse(_weekController!.text.trim()),
-            'day_number': int.parse(_dayNumberController!.text.trim()),
-            'day': _dayController!.text.trim(),
-            'sort_order': int.parse(_orderController!.text.trim()),
-            'exercise_name': _exerciseController!.text.trim(),
-            'rest_seconds': widget.exercise?['rest_seconds'],
-            'warmup_notes': widget.exercise?['warmup_notes'],
-            'notes': _notesController!.text.trim().isEmpty
+
+    final initial = _initialExercise;
+    final editedModel = widget.setsOnly
+        ? RoutineExerciseModel(
+            id: initial?.id,
+            weekNumber: initial?.weekNumber ?? 1,
+            dayNumber: initial?.dayNumber ?? 1,
+            day: initial?.day ?? '',
+            sortOrder: initial?.effectiveSortOrder ?? 1,
+            exerciseName: initial?.exerciseName ?? '',
+            restSeconds: initial?.restSeconds,
+            warmupNotes: initial?.warmupNotes,
+            notes: initial?.notes,
+            setDetails: setDetails,
+          )
+        : RoutineExerciseModel(
+            id: initial?.id,
+            lineageId: initial?.lineageId,
+            completedAt: initial?.completedAt,
+            isCompleted: initial?.isCompleted ?? false,
+            weekNumber: int.parse(_weekController!.text.trim()),
+            dayNumber: int.parse(_dayNumberController!.text.trim()),
+            day: _dayController!.text.trim(),
+            sortOrder: int.parse(_orderController!.text.trim()),
+            exerciseName: _exerciseController!.text.trim(),
+            restSeconds: initial?.restSeconds,
+            warmupNotes: initial?.warmupNotes,
+            notes: _notesController!.text.trim().isEmpty
                 ? null
                 : _notesController!.text.trim(),
-            'set_details': setDetails,
-          };
+            setDetails: setDetails,
+          );
 
-    if (widget.onApply == null) {
-      Navigator.of(context).pop(edited);
+    final hasOnApply =
+        widget._typedOnApply != null || widget._legacyOnApply != null;
+    if (!hasOnApply) {
+      Navigator.of(context).pop(
+        widget._isTyped ? editedModel : editedModel.toJson(),
+      );
       return;
     }
 
@@ -242,9 +262,16 @@ class _RoutineExerciseEditorState extends State<RoutineExerciseEditor> {
       _submitError = null;
     });
     try {
-      await widget.onApply!(edited);
-      if (!mounted) return;
-      Navigator.of(context).pop(edited);
+      if (widget._isTyped) {
+        await widget._typedOnApply!(editedModel);
+        if (!mounted) return;
+        Navigator.of(context).pop(editedModel);
+      } else {
+        final editedMap = editedModel.toJson();
+        await widget._legacyOnApply!(editedMap);
+        if (!mounted) return;
+        Navigator.of(context).pop(editedMap);
+      }
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -283,16 +310,16 @@ class _RoutineExerciseEditorState extends State<RoutineExerciseEditor> {
   }
 
   Widget _buildReadOnlySummary(BuildContext context) {
-    final exerciseName =
-        (widget.exercise?['exercise_name'] as String?)?.trim() ?? '';
-    final weekNumber = widget.exercise?['week_number'] ?? 1;
-    final dayNumber = widget.exercise?['day_number'] ?? 1;
-    final sortOrder = widget.exercise?['sort_order'] ?? 1;
-    final session = (widget.exercise?['day'] as String?)?.trim() ?? '';
+    final exercise = _initialExercise;
+    final exerciseName = exercise?.exerciseName.trim() ?? '';
+    final weekNumber = exercise?.weekNumber ?? 1;
+    final dayNumber = exercise?.dayNumber ?? 1;
+    final sortOrder = exercise?.effectiveSortOrder ?? 1;
+    final session = exercise?.day.trim() ?? '';
     final metadataLine = session.isEmpty
         ? 'Semana $weekNumber · Día $dayNumber · Orden $sortOrder'
         : 'Semana $weekNumber · Día $dayNumber · $session · Orden $sortOrder';
-    final notes = (widget.exercise?['notes'] as String?)?.trim() ?? '';
+    final notes = exercise?.notes?.trim() ?? '';
 
     return Container(
       width: double.infinity,
@@ -342,6 +369,8 @@ class _RoutineExerciseEditorState extends State<RoutineExerciseEditor> {
     final titleText = widget.setsOnly
         ? (widget.completing ? 'Completar ejercicio' : 'Editar series')
         : (widget.isNew ? 'Agregar ejercicio' : 'Editar ejercicio');
+    final hasOnApply =
+        widget._typedOnApply != null || widget._legacyOnApply != null;
 
     return PopScope(
       canPop: !_saving,
@@ -446,7 +475,9 @@ class _RoutineExerciseEditorState extends State<RoutineExerciseEditor> {
                                     : () => setState(
                                           () => _sets.add(
                                             _SetControllers(
-                                              const {},
+                                              RoutineSet(
+                                                setNumber: _sets.length + 1,
+                                              ),
                                               setsOnly: false,
                                               isCompleted: false,
                                             ),
@@ -519,7 +550,7 @@ class _RoutineExerciseEditorState extends State<RoutineExerciseEditor> {
                 : Text(
                     widget.completing
                         ? 'Guardar y completar'
-                        : (widget.onApply != null ? 'Guardar' : 'Aplicar'),
+                        : (hasOnApply ? 'Guardar' : 'Aplicar'),
                   ),
           ),
         ],
@@ -672,13 +703,11 @@ class _SetControllers {
   final String? targetLabel;
 
   _SetControllers(
-    Map<String, dynamic> set, {
+    RoutineSet set, {
     required bool setsOnly,
     required bool isCompleted,
   })  : weight = TextEditingController(
-          text: set['weight_kg'] == null
-              ? ''
-              : _formatNumberValue(set['weight_kg']),
+          text: set.weightKg == null ? '' : _formatNumberValue(set.weightKg),
         ),
         repetitions = TextEditingController(
           text: _initialRepsText(
@@ -688,44 +717,42 @@ class _SetControllers {
           ),
         ),
         rpe = TextEditingController(
-          text: set['rir_rpe'] == null
-              ? ''
-              : _formatNumberValue(set['rir_rpe']),
+          text: set.rirRpe == null ? '' : _formatNumberValue(set.rirRpe),
         ),
-        weightHint = setsOnly && set['weight_kg'] == null ? 'kg' : null,
+        weightHint = setsOnly && set.weightKg == null ? 'kg' : null,
         repsHint = setsOnly
             ? _initialRepsHint(set, isCompleted: isCompleted)
             : '8 o 8-10',
-        rpeHint = setsOnly && set['rir_rpe'] == null ? '1-10' : null,
+        rpeHint = setsOnly && set.rirRpe == null ? '1-10' : null,
         targetLabel = setsOnly ? _buildTargetLabel(set) : null;
 
   static String _initialRepsText(
-    Map<String, dynamic> set, {
+    RoutineSet set, {
     required bool setsOnly,
     required bool isCompleted,
   }) {
-    final raw = set['repetitions']?.toString() ?? '';
+    final raw = set.repetitions?.toString() ?? '';
     if (!setsOnly || isCompleted) return raw;
     if (raw.contains('-')) return '';
     return raw;
   }
 
   static String? _initialRepsHint(
-    Map<String, dynamic> set, {
+    RoutineSet set, {
     required bool isCompleted,
   }) {
     if (isCompleted) return null;
-    final raw = set['repetitions']?.toString() ?? '';
+    final raw = set.repetitions?.toString() ?? '';
     if (raw.contains('-')) {
-      return (set['target_repetitions'] ?? set['repetitions'])?.toString();
+      return (set.targetRepetitions ?? set.repetitions)?.toString();
     }
     return null;
   }
 
-  static String? _buildTargetLabel(Map<String, dynamic> set) {
-    final targetWeight = set['target_weight_kg'] ?? set['weight_kg'];
-    final targetReps = set['target_repetitions'] ?? set['repetitions'];
-    final targetRpe = set['target_rir_rpe'] ?? set['rir_rpe'];
+  static String? _buildTargetLabel(RoutineSet set) {
+    final targetWeight = set.targetWeightKg ?? set.weightKg;
+    final targetReps = set.targetRepetitions ?? set.repetitions;
+    final targetRpe = set.targetRirRpe ?? set.rirRpe;
     final parts = <String>[];
     if (targetWeight != null) {
       parts.add('${_formatNumberValue(targetWeight)} kg');
