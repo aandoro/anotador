@@ -84,11 +84,11 @@ flowchart TD
     Dev1 --> Rev1["reviewer: Dictamen QA"]
     Rev1 -->|Aprobado| Done1([Entrega al Usuario])
 
-    Mode -->|Autónomo CI: label ai-ready| A2[analista: Evalúa Issue]
+    Mode -->|Autónomo CI: label ai-ready| A2[Modo Compacto: evalúa issue]
     A2 -->|Falta info crítica| Block["Escribe /tmp/agent_blocked.md y sale sin editar"]
-    A2 -->|Completa| Dev2["backend-dev y/o frontend-dev"]
-    Dev2 --> Rev2["reviewer (máx. 2 rondas de fix)"]
-    Rev2 -->|Aprobado| Summary["Escribe /tmp/pr_summary.md -> CI verifica y abre PR"]
+    A2 -->|Completa| Dev2["Implementa guiado por skills"]
+    Dev2 --> Rev2["Auto-revisión code-review-qa + tests"]
+    Rev2 -->|OK| Summary["Escribe /tmp/pr_summary.md -> CI verifica y abre PR"]
 ```
 
 ### 3.1. Modo Interactivo (Chat / Antigravity)
@@ -100,10 +100,11 @@ flowchart TD
 
 ### 3.2. Modo Autónomo / Issue CI (GitHub Actions con etiqueta `ai-ready`)
 - La etiqueta **`ai-ready`** colocada por el usuario equivale al **OK explícito** para iniciar la implementación sin esperar confirmación humana adicional.
-- El orquestador sigue la skill [`issue-workflow`](.agents/skills/issue-workflow/SKILL.md):
-  1. Invoca a `analista` sobre la issue y sus comentarios previos. Si detecta ambigüedad crítica no inferible, **no edita archivos**, escribe el motivo y preguntas concretas en `/tmp/agent_blocked.md` y termina.
-  2. Invoca a `backend-dev` y/o `frontend-dev` según el `scope` (`backend`, `frontend`, `full-stack`, `docs/ci`). En `full-stack`, pueden ejecutarse en paralelo una vez definido el contrato.
-  3. Invoca a `reviewer` contra los criterios de la issue (máximo **2 rondas** de corrección).
+- En el runner de CI (Free Tier), para cuidar los límites diarios de requests y TPM, el workflow ejecuta en **Modo Autónomo Compacto** (un único agente sin invocar subagentes, desactivados vía `~/.gemini/settings.json` solo en el runner). Los **4 subagentes** (`analista`, `backend-dev`, `frontend-dev`, `reviewer`) se mantienen activos en **Modo Interactivo** o cuando se habilite multi-agente con plan pago.
+- Siguiendo la skill [`issue-workflow`](.agents/skills/issue-workflow/SKILL.md) (sección **Modo Compacto**):
+  1. Evalúa la issue y sus comentarios previos leyendo solo los archivos estrictamente necesarios. Si detecta ambigüedad crítica no inferible, **no edita archivos**, escribe el motivo y preguntas concretas en `/tmp/agent_blocked.md` y termina.
+  2. Activa la skill correspondiente al `scope` (`backend-fastapi-layers`, `supabase-migrations`, `frontend-flutter-provider`), implementa cambios mínimos y agrega/actualiza tests.
+  3. Corre los tests/lint del módulo afectado y se auto-audita contra el checklist de `code-review-qa`.
   4. Escribe el resumen técnico para el PR en `/tmp/pr_summary.md`. **No** deja logs ni temporales dentro del repositorio.
   5. **No** ejecuta `git push`, ni cambia de rama, ni abre PR directamente; eso lo realiza de forma determinista el workflow de GitHub Actions tras ejecutar `check_diff.py` y los tests del módulo afectado.
 

@@ -2,8 +2,9 @@ name: AI Agent - ForgiaLab
 
 on:
   schedule:
-    # Todos los días a las 03:00 AM ART (06:00 UTC)
-    - cron: '0 6 * * *'
+    # Todos los días a las 03:17 AM ART (06:17 UTC) + respaldo a las 03:47 AM ART (06:47 UTC)
+    - cron: '17 6 * * *'
+    - cron: '47 6 * * *'
   # Cuando se cierra/mergea un PR, despierta para ver si se desbloqueó otra issue
   pull_request:
     types: [closed]
@@ -227,8 +228,27 @@ jobs:
           ISSUE_BODY=$(cat /tmp/issue_body.md)
           rm -f /tmp/issue_body.md
 
-          PROMPT="Sos el Orquestador de ForgiaLab operando en MODO AUTÓNOMO / ISSUE CI.
+          # Modo compacto solo en CI (Free Tier): desactiva subagentes sin tocar el repo
+          mkdir -p "$HOME/.gemini"
+          cat <<'JSON' > "$HOME/.gemini/settings.json"
+          {
+            "experimental": {
+              "enableAgents": false
+            },
+            "agents": {
+              "overrides": {
+                "codebase_investigator": { "enabled": false },
+                "generalist": { "enabled": false },
+                "cli_help": { "enabled": false },
+                "browser_agent": { "enabled": false }
+              }
+            }
+          }
+          JSON
+
+          PROMPT="Sos el desarrollador de ForgiaLab operando en MODO AUTÓNOMO COMPACTO (CI / Free Tier).
           La etiqueta ai-ready ya constituye el OK explícito del usuario para implementar.
+          Tenés presupuesto acotado de requests/TPM: trabajá en una sola sesión directa y mínima.
 
           Issue #${ISSUE_NUM}: ${ISSUE_TITLE}
           Ámbito detectado (SCOPE): ${ISSUE_SCOPE}
@@ -237,25 +257,28 @@ jobs:
           ${ISSUE_BODY}
 
           Reglas obligatorias:
-          1. Seguí AGENTS.md (cargado desde .gemini/settings.json) y la skill issue-workflow (.agents/skills/issue-workflow/SKILL.md).
-          2. Coordiná los 4 subagentes disponibles en .gemini/agents/:
-             - Primero delegá en @analista (solo lectura) para evaluar completitud, mapear solo los archivos necesarios y definir contratos y criterios verificables.
-             - Si @analista reporta BLOCKED por falta de información crítica no inferible, NO modifiques ningún archivo del repo, escribí el motivo y preguntas concretas en /tmp/agent_blocked.md y finalizá.
-             - Si está READY, delegá en @backend-dev y/o @frontend-dev según SCOPE (${ISSUE_SCOPE}).
-             - Luego delegá en @reviewer (máx. 2 rondas de corrección). Si persisten hallazgos críticos tras 2 rondas, escribí el detalle en /tmp/agent_blocked.md.
-          3. Hacé cambios mínimos, limpios y respetando la arquitectura existente y las skills en .agents/skills/.
-          4. Corré únicamente tests/lint de los archivos o módulos afectados y corregí errores.
-          5. Cuando termines con éxito, escribí un resumen técnico breve del PR en /tmp/pr_summary.md (cambios, checklist de criterios y resultado de tests).
-          6. NO hagas push, NO cambies de rama y NO dejes logs ni archivos temporales dentro del repositorio."
+          1. Seguí AGENTS.md (cargado desde .gemini/settings.json) y la sección de Modo Compacto de .agents/skills/issue-workflow/SKILL.md.
+          2. NO invoques subagentes (no uses invoke_agent ni analista/codebase_investigator/generalist). Resolvé todo directamente leyendo SOLO los archivos referenciados o estrictamente necesarios.
+          3. Ejecutá estas 3 fases en el mismo hilo:
+             - Fase 1 (Análisis): evaluá completitud de la issue. Si falta información crítica no inferible, NO modifiques ningún archivo del repo, escribí el motivo y preguntas concretas en /tmp/agent_blocked.md y finalizá.
+             - Fase 2 (Implementación): activá/seguí solo la skill correspondiente a SCOPE (${ISSUE_SCOPE}: frontend-flutter-provider, backend-fastapi-layers, supabase-migrations) e implementá cambios mínimos + tests deterministas.
+             - Fase 3 (Auto-revisión): corré únicamente tests/lint del módulo afectado, auto-auditá tu diff con el checklist de .agents/skills/code-review-qa/SKILL.md y corregí cualquier error o hallazgo crítico.
+          4. Cuando termines con éxito, escribí un resumen técnico breve del PR en /tmp/pr_summary.md (cambios, checklist de criterios y resultado de tests).
+          5. NO hagas push, NO cambies de rama y NO dejes logs ni archivos temporales dentro del repositorio."
 
           MODELS=$(curl -s "https://generativelanguage.googleapis.com/v1beta/models?key=${GEMINI_API_KEY}" \
             | python3 -c "
           import json, sys
           data = json.load(sys.stdin)
+          excluded = (
+              'embedding', 'aqa', 'image', 'imagen', 'tts', 'vision',
+              'transcribe', 'robotics', 'computer-use', 'nano-banana', 'omni',
+              'gemini-2.5-', 'gemini-2.0-', 'gemini-1.',
+          )
           for m in data.get('models', []):
               name = m.get('name', '').replace('models/', '')
               methods = m.get('supportedGenerationMethods', [])
-              if 'generateContent' in methods and 'gemini' in name and not any(x in name for x in ['embedding', 'aqa', 'imagen', 'tts', 'vision']):
+              if 'generateContent' in methods and 'gemini' in name and not any(x in name for x in excluded):
                   print(name)
           ")
 
@@ -269,7 +292,7 @@ jobs:
             git clean -fd
             rm -f /tmp/pr_summary.md /tmp/agent_blocked.md
 
-            if timeout 420s gemini -m "$MODEL" -p "$PROMPT" --yolo 2>&1 | tee /tmp/agent_log.txt; then
+            if timeout 300s gemini -m "$MODEL" -p "$PROMPT" --yolo 2>&1 | tee /tmp/agent_log.txt; then
               SUCCESS=true
               break
             fi
@@ -280,8 +303,13 @@ jobs:
               break
             fi
 
-            echo "Falló $MODEL, esperando 65s para resetear TPM antes del siguiente..."
-            sleep 65
+            if grep -qiE "ModelNotFoundError|no longer available|limit: 0|exhausted your daily quota|per day limit exceeded" /tmp/agent_log.txt; then
+              echo "Fallo definitivo en $MODEL (404 / limit 0 / cuota diaria); pasando al siguiente en 2s..."
+              sleep 2
+            else
+              echo "Fallo transitorio en $MODEL (TPM / 503 / timeout); esperando 65s antes del siguiente..."
+              sleep 65
+            fi
           done
 
           if [ "$SUCCESS" != "true" ]; then
@@ -409,11 +437,12 @@ jobs:
 
           gh issue edit "$ISSUE_NUM" --remove-label "ai-in-progress" --add-label "ai-review"
 
-      - name: Marcar como ai-blocked si falló
-        if: failure() && steps.find_issue.outputs.found == 'true'
+      - name: Marcar como ai-blocked si falló o se canceló
+        if: (failure() || cancelled()) && steps.find_issue.outputs.found == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUM: ${{ steps.find_issue.outputs.number }}
+          JOB_STATUS: ${{ job.status }}
         run: |
           gh issue edit "$ISSUE_NUM" --remove-label "ai-in-progress" --add-label "ai-blocked"
           if [ -s /tmp/verify_log.txt ]; then
@@ -427,8 +456,14 @@ jobs:
             ERROR_SNIPPET="No se generó log."
           fi
 
+          if [ "$JOB_STATUS" = "cancelled" ]; then
+            HEADER="⏱️ El workflow fue cancelado (probablemente por timeout) al procesar esta issue (último log: ${LOG_SOURCE})."
+          else
+            HEADER="❌ El workflow falló al procesar esta issue (último log: ${LOG_SOURCE})."
+          fi
+
           {
-            echo "❌ El workflow falló al procesar esta issue (último log: ${LOG_SOURCE})."
+            echo "${HEADER}"
             echo ""
             echo "<details>"
             echo "<summary>Ver últimas líneas del log</summary>"
